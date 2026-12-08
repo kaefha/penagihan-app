@@ -2,9 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
-import { FileStack, LogOut } from "lucide-react";
-import { NAV_GROUPS } from "@/config/navigation";
+import { useEffect, useState } from "react";
+import { ChevronRight, FileStack, LogOut } from "lucide-react";
+import { isNavHrefActive, NAV_GROUPS, type NavItem } from "@/config/navigation";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Sidebar,
   SidebarContent,
@@ -16,9 +21,53 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarSeparator,
 } from "@/components/ui/sidebar";
+
+function CollapsibleNavItem({ item, pathname }: { item: NavItem; pathname: string }) {
+  const Icon = item.icon;
+  const isAnyChildActive = Boolean(
+    item.children?.some((c) => isNavHrefActive(pathname, c.href))
+  );
+  const [open, setOpen] = useState(isAnyChildActive);
+
+  useEffect(() => {
+    if (isAnyChildActive) {
+      setOpen(true);
+    }
+  }, [isAnyChildActive]);
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="group/collapsible">
+      <SidebarMenuItem>
+        <CollapsibleTrigger
+          render={<SidebarMenuButton isActive={isAnyChildActive} tooltip={item.title} />}
+        >
+          <Icon />
+          <span>{item.title}</span>
+          <ChevronRight className="ml-auto transition-transform duration-150 group-data-[open]/collapsible:rotate-90" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub>
+            {item.children?.map((sub) => (
+              <SidebarMenuSubItem key={sub.href}>
+                <SidebarMenuSubButton
+                  isActive={isNavHrefActive(pathname, sub.href)}
+                  render={<Link href={sub.href} />}
+                >
+                  <span>{sub.title}</span>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            ))}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  );
+}
 
 export function AppSidebar() {
   const pathname = usePathname();
@@ -37,15 +86,17 @@ export function AppSidebar() {
   }
 
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader className="h-14 justify-center border-b px-3">
-        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <FileStack className="h-4 w-4" />
+    <Sidebar collapsible="offcanvas">
+      <SidebarHeader className="h-[64px] justify-center border-b px-4">
+        <Link href="/" className="flex items-center gap-3 font-semibold tracking-tight">
+          <div className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+            <FileStack className="h-[18px] w-[18px]" />
           </div>
-          <div className="flex flex-col truncate group-data-[collapsible=icon]:hidden">
-            <span className="text-sm font-semibold leading-none">Aplikasi Penagihan</span>
-            <span className="mt-1 text-xs font-normal text-muted-foreground">
+          <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
+            <span className="truncate text-[16px] font-semibold leading-tight tracking-tight">
+              Aplikasi Penagihan
+            </span>
+            <span className="mt-0.5 truncate text-xs font-normal leading-tight text-muted-foreground">
               Dokumen &amp; Kontrak
             </span>
           </div>
@@ -60,7 +111,11 @@ export function AppSidebar() {
               <SidebarMenu>
                 {group.items.map((item) => {
                   const Icon = item.icon;
-                  const isActive = pathname === item.href;
+                  if (item.children && item.children.length > 0) {
+                    return <CollapsibleNavItem key={item.href} item={item} pathname={pathname} />;
+                  }
+
+                  const isActive = isNavHrefActive(pathname, item.href);
                   return (
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton
@@ -81,7 +136,7 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarSeparator />
-      <SidebarFooter className="p-2">
+      <SidebarFooter className="px-3 py-2.5">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -96,7 +151,6 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-      <SidebarRail />
     </Sidebar>
   );
 }

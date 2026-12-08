@@ -1,0 +1,1335 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import type {
+  MasterAlatKerja,
+  MasterDesignator,
+  MasterLop,
+  MasterMandor,
+  MasterMandorPrice,
+  MasterSettings,
+} from "@/types/opname";
+import { RowActionMenu } from "@/components/shared/RowActionMenu";
+import {
+  SortableTableHead,
+  TableFilterBar,
+  useTableSortFilter,
+} from "@/components/shared/TableSortFilter";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { formatRp, removeMasterEntity, submitMasterEntity } from "./master-helpers";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+export type MasterSection =
+  | "lop"
+  | "designator"
+  | "alat"
+  | "mandor"
+  | "hargaMandor"
+  | "settings";
+
+const SECTION_META: Record<MasterSection, { title: string; description: string }> = {
+  lop: {
+    title: "Master Data LOP",
+    description: "Kelola daftar kode, area, dan region LOP proyek.",
+  },
+  designator: {
+    title: "Master Data Designator",
+    description: "Kelola kode designator, jenis pekerjaan, satuan, dan harga standar.",
+  },
+  alat: {
+    title: "Master Data Alat Kerja",
+    description: "Kelola daftar alat kerja lapangan untuk opname mandor.",
+  },
+  mandor: {
+    title: "Master Data Mandor",
+    description: "Kelola identitas mandor (nama, KTP, telepon, dan rekening).",
+  },
+  hargaMandor: {
+    title: "Master Harga Mandor",
+    description: "Atur harga satuan khusus per mandor dan designator.",
+  },
+  settings: {
+    title: "Pengaturan Retensi & HDPE",
+    description: "Atur persentase retensi dan toleransi/harga potongan HDPE.",
+  },
+};
+
+export function MasterDataManager({ section }: { section: MasterSection }) {
+  const [loading, setLoading] = useState(true);
+  const [lops, setLops] = useState<MasterLop[]>([]);
+  const [designators, setDesignators] = useState<MasterDesignator[]>([]);
+  const [alatKerja, setAlatKerja] = useState<MasterAlatKerja[]>([]);
+  const [mandors, setMandors] = useState<MasterMandor[]>([]);
+  const [mandorPrices, setMandorPrices] = useState<MasterMandorPrice[]>([]);
+  const [settings, setSettings] = useState<MasterSettings>({
+    retensiPersen: 5,
+    hdpeToleransiPersen: 3,
+    hdpeHargaPerMeter: 18000,
+  });
+
+  // LOP form & edit
+  const [lopDialogOpen, setLopDialogOpen] = useState(false);
+  const [lopEditId, setLopEditId] = useState<string | null>(null);
+  const [lopName, setLopName] = useState("");
+  const [lopArea, setLopArea] = useState("");
+  const [lopRegion, setLopRegion] = useState("");
+  const [lopRegionFilter, setLopRegionFilter] = useState("ALL");
+
+  // Designator form & edit
+  const [desDialogOpen, setDesDialogOpen] = useState(false);
+  const [desEditId, setDesEditId] = useState<string | null>(null);
+  const [desCode, setDesCode] = useState("");
+  const [desJenis, setDesJenis] = useState("");
+  const [desSatuan, setDesSatuan] = useState("");
+  const [desHarga, setDesHarga] = useState("");
+  const [desHargaMaterial, setDesHargaMaterial] = useState("");
+  const [desHargaJasa, setDesHargaJasa] = useState("");
+
+  // Alat Kerja form & edit
+  const [alatDialogOpen, setAlatDialogOpen] = useState(false);
+  const [alatEditId, setAlatEditId] = useState<string | null>(null);
+  const [alatName, setAlatName] = useState("");
+
+  // Mandor form & edit
+  const [mndDialogOpen, setMndDialogOpen] = useState(false);
+  const [mndEditId, setMndEditId] = useState<string | null>(null);
+  const [mndName, setMndName] = useState("");
+  const [mndKtp, setMndKtp] = useState("");
+  const [mndTelp, setMndTelp] = useState("");
+  const [mndRek, setMndRek] = useState("");
+
+  // Harga Mandor form & edit
+  const [mpFilterMandor, setMpFilterMandor] = useState("ALL");
+  const [mpDialogOpen, setMpDialogOpen] = useState(false);
+  const [mpEditId, setMpEditId] = useState<string | null>(null);
+  const [mpMandorId, setMpMandorId] = useState("");
+  const [mpDesignatorId, setMpDesignatorId] = useState("");
+  const [mpHarga, setMpHarga] = useState("");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/master-data", { cache: "no-store" });
+      const data = (await res.json()) as {
+        lops: MasterLop[];
+        designators: MasterDesignator[];
+        alatKerja: MasterAlatKerja[];
+        mandors: MasterMandor[];
+        mandorPrices: MasterMandorPrice[];
+        settings: MasterSettings;
+      };
+      setLops(data.lops ?? []);
+      setDesignators(data.designators ?? []);
+      setAlatKerja(data.alatKerja ?? []);
+      setMandors(data.mandors ?? []);
+      setMandorPrices(data.mandorPrices ?? []);
+      if (data.settings) setSettings(data.settings);
+      if (data.mandors?.length) {
+        setMpMandorId((prev) => prev || data.mandors[0].id);
+      }
+      if (data.designators?.length) {
+        setMpDesignatorId((prev) => prev || data.designators[0].id);
+      }
+    } catch {
+      toast.error("Gagal memuat Master Data.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  async function saveEntity(
+    entity: string,
+    item: Record<string, unknown>,
+    editId: string | null,
+    onDone: () => void
+  ) {
+    const ok = await submitMasterEntity(entity, item, editId);
+    if (!ok) return;
+    onDone();
+    await loadData();
+  }
+
+  async function deleteEntity(entity: string, id: string) {
+    const ok = await removeMasterEntity(entity, id);
+    if (!ok) return;
+    await loadData();
+  }
+
+  function handleSaveSettings(e: FormEvent) {
+    e.preventDefault();
+    void saveEntity(
+      "settings",
+      {
+        retensiPersen: settings.retensiPersen,
+        hdpeToleransiPersen: settings.hdpeToleransiPersen,
+        hdpeHargaPerMeter: settings.hdpeHargaPerMeter,
+      },
+      null,
+      () => {}
+    );
+  }
+
+  // Unique regions for LOP dropdown filter
+  const uniqueRegions = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of lops) {
+      if (l.region) set.add(l.region);
+    }
+    return Array.from(set).sort();
+  }, [lops]);
+
+  const regionFilteredLops = useMemo(() => {
+    if (lopRegionFilter === "ALL") return lops;
+    return lops.filter((l) => l.region === lopRegionFilter);
+  }, [lops, lopRegionFilter]);
+
+  const lopTable = useTableSortFilter<MasterLop, "name" | "area" | "region">(
+    regionFilteredLops,
+    useCallback((r) => `${r.name} ${r.area} ${r.region}`, []),
+    useCallback((r, k) => r[k] ?? "", [])
+  );
+
+  const desTable = useTableSortFilter<
+    MasterDesignator,
+    "code" | "jenis" | "satuan" | "hargaSatuan" | "hargaMaterial" | "hargaJasa"
+  >(
+    designators,
+    useCallback((r) => `${r.code} ${r.jenis} ${r.satuan}`, []),
+    useCallback((r, k) => r[k] ?? 0, [])
+  );
+
+  const alatTable = useTableSortFilter<MasterAlatKerja, "name">(
+    alatKerja,
+    useCallback((r) => r.name, []),
+    useCallback((r) => r.name, [])
+  );
+
+  const mndTable = useTableSortFilter<MasterMandor, "name" | "noKtp" | "noTelp" | "noRek">(
+    mandors,
+    useCallback((r) => `${r.name} ${r.noKtp} ${r.noTelp} ${r.noRek}`, []),
+    useCallback((r, k) => r[k] ?? "", [])
+  );
+
+  const enrichedMandorPrices = useMemo(() => {
+    const list =
+      mpFilterMandor === "ALL"
+        ? mandorPrices
+        : mandorPrices.filter((mp) => mp.mandorId === mpFilterMandor);
+    return list.map((mp) => {
+      const mandor = mandors.find((m) => m.id === mp.mandorId);
+      const des = designators.find((d) => d.id === mp.designatorId);
+      return {
+        ...mp,
+        mandorName: mandor?.name ?? mp.mandorId,
+        desCode: des?.code ?? mp.designatorId,
+        desJenis: des?.jenis ?? "-",
+        desSatuan: des?.satuan ?? "-",
+        desHargaStandar: des?.hargaSatuan ?? 0,
+      };
+    });
+  }, [mandorPrices, mpFilterMandor, mandors, designators]);
+
+  const mpTable = useTableSortFilter<
+    (typeof enrichedMandorPrices)[number],
+    "mandorName" | "desCode" | "desJenis" | "desSatuan" | "desHargaStandar" | "hargaSatuan"
+  >(
+    enrichedMandorPrices,
+    useCallback(
+      (r) => `${r.mandorName} ${r.desCode} ${r.desJenis} ${r.desSatuan}`,
+      []
+    ),
+    useCallback((r, k) => r[k], [])
+  );
+
+  const mpFilterLabel = useMemo(() => {
+    if (mpFilterMandor === "ALL") return "Semua Mandor";
+    return mandors.find((m) => m.id === mpFilterMandor)?.name ?? "Pilih Mandor";
+  }, [mpFilterMandor, mandors]);
+
+  const mpSelectedMandorLabel =
+    mandors.find((m) => m.id === mpMandorId)?.name ?? "Pilih Mandor";
+  const mpSelectedDes = designators.find((d) => d.id === mpDesignatorId);
+  const mpSelectedDesLabel = mpSelectedDes
+    ? `${mpSelectedDes.code} — ${mpSelectedDes.jenis}`
+    : "Pilih Designator";
+
+  const meta = SECTION_META[section];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">{meta.title}</h1>
+            {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          </div>
+          <p className="text-sm text-muted-foreground">{meta.description}</p>
+        </div>
+
+        {section === "lop" && (
+          <TableFilterBar
+            value={lopTable.search}
+            onChange={lopTable.setSearch}
+            placeholder="Filter LOP / area..."
+            sort={lopTable.sort}
+            onSortChange={lopTable.setSort}
+            sortOptions={[
+              { key: "name", label: "Nama LOP" },
+              { key: "area", label: "Area" },
+              { key: "region", label: "Region" },
+            ]}
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  setLopEditId(null);
+                  setLopName("");
+                  setLopArea("");
+                  setLopRegion("");
+                  setLopDialogOpen(true);
+                }}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Tambah LOP
+              </Button>
+            }
+          >
+            <Select
+              value={lopRegionFilter}
+              onValueChange={(v) => setLopRegionFilter(String(v || "ALL"))}
+            >
+              <SelectTrigger className="h-9 w-[150px]">
+                <SelectValue placeholder="Filter Region">
+                  {lopRegionFilter === "ALL" ? "Semua Region" : lopRegionFilter}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Semua Region</SelectItem>
+                {uniqueRegions.map((reg) => (
+                  <SelectItem key={reg} value={reg}>
+                    {reg}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </TableFilterBar>
+        )}
+
+        {section === "designator" && (
+          <TableFilterBar
+            value={desTable.search}
+            onChange={desTable.setSearch}
+            placeholder="Filter designator..."
+            sort={desTable.sort}
+            onSortChange={desTable.setSort}
+            sortOptions={[
+              { key: "code", label: "Designator" },
+              { key: "jenis", label: "Jenis" },
+              { key: "satuan", label: "Satuan" },
+              { key: "hargaMaterial", label: "Material" },
+              { key: "hargaJasa", label: "Jasa" },
+              { key: "hargaSatuan", label: "Harga Standar" },
+            ]}
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  setDesEditId(null);
+                  setDesCode("");
+                  setDesJenis("");
+                  setDesSatuan("");
+                  setDesHarga("");
+                  setDesHargaMaterial("");
+                  setDesHargaJasa("");
+                  setDesDialogOpen(true);
+                }}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Tambah Designator
+              </Button>
+            }
+          />
+        )}
+
+        {section === "alat" && (
+          <TableFilterBar
+            value={alatTable.search}
+            onChange={alatTable.setSearch}
+            placeholder="Filter alat kerja..."
+            sort={alatTable.sort}
+            onSortChange={alatTable.setSort}
+            sortOptions={[{ key: "name", label: "Nama Alat Kerja" }]}
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  setAlatEditId(null);
+                  setAlatName("");
+                  setAlatDialogOpen(true);
+                }}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Tambah Alat Kerja
+              </Button>
+            }
+          />
+        )}
+
+        {section === "mandor" && (
+          <TableFilterBar
+            value={mndTable.search}
+            onChange={mndTable.setSearch}
+            placeholder="Filter mandor / KTP..."
+            sort={mndTable.sort}
+            onSortChange={mndTable.setSort}
+            sortOptions={[
+              { key: "name", label: "Nama Mandor" },
+              { key: "noKtp", label: "No. KTP" },
+              { key: "noTelp", label: "No. Telp" },
+              { key: "noRek", label: "No. Rekening" },
+            ]}
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  setMndEditId(null);
+                  setMndName("");
+                  setMndKtp("");
+                  setMndTelp("");
+                  setMndRek("");
+                  setMndDialogOpen(true);
+                }}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Tambah Mandor
+              </Button>
+            }
+          />
+        )}
+
+        {section === "hargaMandor" && (
+          <TableFilterBar
+            value={mpTable.search}
+            onChange={mpTable.setSearch}
+            placeholder="Filter harga mandor..."
+            sort={mpTable.sort}
+            onSortChange={mpTable.setSort}
+            sortOptions={[
+              { key: "mandorName", label: "Mandor" },
+              { key: "desCode", label: "Designator" },
+              { key: "desJenis", label: "Jenis Pekerjaan" },
+              { key: "desSatuan", label: "Satuan" },
+              { key: "desHargaStandar", label: "Harga Standar" },
+              { key: "hargaSatuan", label: "Harga Khusus" },
+            ]}
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  setMpEditId(null);
+                  const firstMnd = mandors[0]?.id ?? "";
+                  const firstDes = designators[0];
+                  setMpMandorId(mpFilterMandor !== "ALL" ? mpFilterMandor : firstMnd);
+                  setMpDesignatorId(firstDes?.id ?? "");
+                  setMpHarga(firstDes ? String(firstDes.hargaSatuan) : "");
+                  setMpDialogOpen(true);
+                }}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Atur Harga Mandor
+              </Button>
+            }
+          >
+            <Select
+              value={mpFilterMandor}
+              onValueChange={(v) => setMpFilterMandor(String(v || "ALL"))}
+            >
+              <SelectTrigger className="h-9 w-[160px]">
+                <SelectValue placeholder="Filter Mandor">{mpFilterLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Semua Mandor</SelectItem>
+                {mandors.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </TableFilterBar>
+        )}
+      </div>
+
+      {/* LOP TABLE & DIALOG */}
+      {section === "lop" && (
+        <>
+          <div className="overflow-x-auto">
+            <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableTableHead
+                      label="Nama LOP"
+                      sortKey="name"
+                      sort={lopTable.sort}
+                      onSort={lopTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Area"
+                      sortKey="area"
+                      sort={lopTable.sort}
+                      onSort={lopTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Region"
+                      sortKey="region"
+                      sort={lopTable.sort}
+                      onSort={lopTable.toggleSort}
+                    />
+                    <TableHead className="w-24 text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {lopTable.rows.length > 0 ? (
+                    lopTable.rows.map((l) => (
+                      <TableRow key={l.id}>
+                        <TableCell className="font-medium">{l.name}</TableCell>
+                        <TableCell>{l.area || "-"}</TableCell>
+                        <TableCell>{l.region || "-"}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setLopEditId(l.id);
+                                setLopName(l.name);
+                                setLopArea(l.area);
+                                setLopRegion(l.region || "");
+                                setLopDialogOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => void deleteEntity("lops", l.id)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center text-muted-foreground">
+                        Tidak ada data LOP yang cocok.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+          </div>
+
+          <Dialog open={lopDialogOpen} onOpenChange={setLopDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{lopEditId ? "Edit LOP" : "Tambah LOP"}</DialogTitle>
+                <DialogDescription>
+                  Masukkan nama/kode LOP, area pekerjaan, dan region.
+                </DialogDescription>
+              </DialogHeader>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveEntity(
+                    "lops",
+                    { name: lopName, area: lopArea, region: lopRegion },
+                    lopEditId,
+                    () => {
+                      setLopDialogOpen(false);
+                      setLopEditId(null);
+                    }
+                  );
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Nama / Kode LOP</Label>
+                  <Input
+                    placeholder="Contoh: MDX054"
+                    value={lopName}
+                    onChange={(e) => setLopName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Area / Lokasi</Label>
+                  <Input
+                    placeholder="Contoh: Medan"
+                    value={lopArea}
+                    onChange={(e) => setLopArea(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Region</Label>
+                  <Input
+                    placeholder="Contoh: 1 SUMBAGUT"
+                    value={lopRegion}
+                    onChange={(e) => setLopRegion(e.target.value)}
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setLopDialogOpen(false)}>
+                    Batal
+                  </Button>
+                  <Button type="submit">
+                    <Save className="mr-1.5 h-4 w-4" />
+                    Simpan
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+
+      {/* DESIGNATOR TABLE & DIALOG */}
+      {section === "designator" && (
+        <>
+          <div className="overflow-x-auto">
+            <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableTableHead
+                      label="Designator"
+                      sortKey="code"
+                      sort={desTable.sort}
+                      onSort={desTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Jenis"
+                      sortKey="jenis"
+                      sort={desTable.sort}
+                      onSort={desTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Satuan"
+                      sortKey="satuan"
+                      sort={desTable.sort}
+                      onSort={desTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Harga Material"
+                      sortKey="hargaMaterial"
+                      sort={desTable.sort}
+                      onSort={desTable.toggleSort}
+                      align="right"
+                    />
+                    <SortableTableHead
+                      label="Harga Jasa"
+                      sortKey="hargaJasa"
+                      sort={desTable.sort}
+                      onSort={desTable.toggleSort}
+                      align="right"
+                    />
+                    <SortableTableHead
+                      label="Harga Standar"
+                      sortKey="hargaSatuan"
+                      sort={desTable.sort}
+                      onSort={desTable.toggleSort}
+                      align="right"
+                    />
+                    <TableHead className="w-24 text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {desTable.rows.length > 0 ? (
+                    desTable.rows.map((d) => (
+                      <TableRow key={d.id}>
+                        <TableCell className="font-medium">{d.code}</TableCell>
+                        <TableCell>{d.jenis}</TableCell>
+                        <TableCell>{d.satuan}</TableCell>
+                        <TableCell className="text-right text-muted-foreground">
+                          {d.hargaMaterial ? formatRp(d.hargaMaterial) : "-"}
+                        </TableCell>
+                        <TableCell className="text-right text-muted-foreground">
+                          {d.hargaJasa ? formatRp(d.hargaJasa) : "-"}
+                        </TableCell>
+                        <TableCell className="text-right">{formatRp(d.hargaSatuan)}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setDesEditId(d.id);
+                                setDesCode(d.code);
+                                setDesJenis(d.jenis);
+                                setDesSatuan(d.satuan);
+                                setDesHarga(String(d.hargaSatuan));
+                                setDesHargaMaterial(d.hargaMaterial ? String(d.hargaMaterial) : "");
+                                setDesHargaJasa(d.hargaJasa ? String(d.hargaJasa) : "");
+                                setDesDialogOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => void deleteEntity("designators", d.id)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center text-muted-foreground">
+                        Tidak ada data Designator yang cocok.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+          </div>
+
+          <Dialog open={desDialogOpen} onOpenChange={setDesDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{desEditId ? "Edit Designator" : "Tambah Designator"}</DialogTitle>
+                <DialogDescription>
+                  Jenis, satuan, dan harga standar otomatis tersedia di Opname Mandor.
+                </DialogDescription>
+              </DialogHeader>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveEntity(
+                    "designators",
+                    {
+                      code: desCode,
+                      jenis: desJenis,
+                      satuan: desSatuan,
+                      hargaSatuan: Number(desHarga) || 0,
+                      hargaMaterial: Number(desHargaMaterial) || 0,
+                      hargaJasa: Number(desHargaJasa) || 0,
+                    },
+                    desEditId,
+                    () => {
+                      setDesDialogOpen(false);
+                      setDesEditId(null);
+                    }
+                  );
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Kode Designator</Label>
+                  <Input
+                    placeholder="Contoh: PU-AS-7-150"
+                    value={desCode}
+                    onChange={(e) => setDesCode(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Jenis Pekerjaan</Label>
+                  <Input
+                    placeholder="Contoh: Pengadaan & Pemasangan Tiang Besi 7m"
+                    value={desJenis}
+                    onChange={(e) => setDesJenis(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Satuan</Label>
+                    <Input
+                      placeholder="Meter / Batang / Unit"
+                      value={desSatuan}
+                      onChange={(e) => setDesSatuan(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Harga Standar (Rp)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={desHarga}
+                      onChange={(e) => setDesHarga(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Harga Material KHS (Opsional)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="0"
+                      value={desHargaMaterial}
+                      onChange={(e) => setDesHargaMaterial(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Harga Jasa KHS (Opsional)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="0"
+                      value={desHargaJasa}
+                      onChange={(e) => setDesHargaJasa(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setDesDialogOpen(false)}>
+                    Batal
+                  </Button>
+                  <Button type="submit">
+                    <Save className="mr-1.5 h-4 w-4" />
+                    Simpan
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+
+      {/* ALAT KERJA TABLE & DIALOG */}
+      {section === "alat" && (
+        <>
+          <div className="overflow-x-auto">
+            <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableTableHead
+                      label="Nama Alat Kerja"
+                      sortKey="name"
+                      sort={alatTable.sort}
+                      onSort={alatTable.toggleSort}
+                    />
+                    <TableHead className="w-24 text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {alatTable.rows.length > 0 ? (
+                    alatTable.rows.map((a) => (
+                      <TableRow key={a.id}>
+                        <TableCell className="font-medium">{a.name}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setAlatEditId(a.id);
+                                setAlatName(a.name);
+                                setAlatDialogOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => void deleteEntity("alatKerja", a.id)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={2} className="text-center text-muted-foreground">
+                        Tidak ada data Alat Kerja yang cocok.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+          </div>
+
+          <Dialog open={alatDialogOpen} onOpenChange={setAlatDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{alatEditId ? "Edit Alat Kerja" : "Tambah Alat Kerja"}</DialogTitle>
+              </DialogHeader>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveEntity("alatKerja", { name: alatName }, alatEditId, () => {
+                    setAlatDialogOpen(false);
+                    setAlatEditId(null);
+                  });
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Nama Alat Kerja</Label>
+                  <Input
+                    placeholder="Contoh: Fusion Splicer"
+                    value={alatName}
+                    onChange={(e) => setAlatName(e.target.value)}
+                    required
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setAlatDialogOpen(false)}>
+                    Batal
+                  </Button>
+                  <Button type="submit">
+                    <Save className="mr-1.5 h-4 w-4" />
+                    Simpan
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+
+      {/* MANDOR TABLE & DIALOG */}
+      {section === "mandor" && (
+        <>
+          <div className="overflow-x-auto">
+            <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableTableHead
+                      label="Nama Mandor"
+                      sortKey="name"
+                      sort={mndTable.sort}
+                      onSort={mndTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="No. KTP"
+                      sortKey="noKtp"
+                      sort={mndTable.sort}
+                      onSort={mndTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="No. Telp"
+                      sortKey="noTelp"
+                      sort={mndTable.sort}
+                      onSort={mndTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="No. Rekening"
+                      sortKey="noRek"
+                      sort={mndTable.sort}
+                      onSort={mndTable.toggleSort}
+                    />
+                    <TableHead className="w-16 text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {mndTable.rows.length > 0 ? (
+                    mndTable.rows.map((m) => (
+                      <TableRow key={m.id}>
+                        <TableCell className="font-medium">{m.name}</TableCell>
+                        <TableCell>{m.noKtp || "-"}</TableCell>
+                        <TableCell>{m.noTelp || "-"}</TableCell>
+                        <TableCell>{m.noRek || "-"}</TableCell>
+                        <TableCell className="text-right">
+                          <RowActionMenu
+                            ariaLabel={`Menu aksi ${m.name}`}
+                            detailHref={`/master-data/mandor/${m.id}`}
+                            onEdit={() => {
+                              setMndEditId(m.id);
+                              setMndName(m.name);
+                              setMndKtp(m.noKtp);
+                              setMndTelp(m.noTelp);
+                              setMndRek(m.noRek);
+                              setMndDialogOpen(true);
+                            }}
+                            onDelete={() => void deleteEntity("mandors", m.id)}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={5} className="text-center text-muted-foreground">
+                        Tidak ada data Mandor yang cocok.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+          </div>
+
+          <Dialog open={mndDialogOpen} onOpenChange={setMndDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{mndEditId ? "Edit Mandor" : "Tambah Mandor"}</DialogTitle>
+              </DialogHeader>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveEntity(
+                    "mandors",
+                    { name: mndName, noKtp: mndKtp, noTelp: mndTelp, noRek: mndRek },
+                    mndEditId,
+                    () => {
+                      setMndDialogOpen(false);
+                      setMndEditId(null);
+                    }
+                  );
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Nama Mandor</Label>
+                  <Input
+                    placeholder="Nama Lengkap Mandor"
+                    value={mndName}
+                    onChange={(e) => setMndName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">No. KTP</Label>
+                  <Input
+                    placeholder="NIK / No. KTP"
+                    value={mndKtp}
+                    onChange={(e) => setMndKtp(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">No. Telepon</Label>
+                  <Input
+                    placeholder="08xx-xxxx-xxxx"
+                    value={mndTelp}
+                    onChange={(e) => setMndTelp(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">No. Rekening</Label>
+                  <Input
+                    placeholder="Bank & Nomor Rekening"
+                    value={mndRek}
+                    onChange={(e) => setMndRek(e.target.value)}
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setMndDialogOpen(false)}>
+                    Batal
+                  </Button>
+                  <Button type="submit">
+                    <Save className="mr-1.5 h-4 w-4" />
+                    Simpan
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+
+      {/* HARGA MANDOR TABLE & DIALOG */}
+      {section === "hargaMandor" && (
+        <>
+          <div className="overflow-x-auto">
+            <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableTableHead
+                      label="Mandor"
+                      sortKey="mandorName"
+                      sort={mpTable.sort}
+                      onSort={mpTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Designator"
+                      sortKey="desCode"
+                      sort={mpTable.sort}
+                      onSort={mpTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Jenis Pekerjaan"
+                      sortKey="desJenis"
+                      sort={mpTable.sort}
+                      onSort={mpTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Satuan"
+                      sortKey="desSatuan"
+                      sort={mpTable.sort}
+                      onSort={mpTable.toggleSort}
+                    />
+                    <SortableTableHead
+                      label="Harga Standar"
+                      sortKey="desHargaStandar"
+                      sort={mpTable.sort}
+                      onSort={mpTable.toggleSort}
+                      align="right"
+                    />
+                    <SortableTableHead
+                      label="Harga Khusus Mandor"
+                      sortKey="hargaSatuan"
+                      sort={mpTable.sort}
+                      onSort={mpTable.toggleSort}
+                      align="right"
+                    />
+                    <TableHead className="w-24 text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {mpTable.rows.length > 0 ? (
+                    mpTable.rows.map((mp) => (
+                      <TableRow key={mp.id}>
+                        <TableCell className="font-medium">{mp.mandorName}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{mp.desCode}</Badge>
+                        </TableCell>
+                        <TableCell>{mp.desJenis}</TableCell>
+                        <TableCell>{mp.desSatuan}</TableCell>
+                        <TableCell className="text-right text-muted-foreground">
+                          {formatRp(mp.desHargaStandar)}
+                        </TableCell>
+                        <TableCell className="text-right font-semibold">
+                          {formatRp(mp.hargaSatuan)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setMpEditId(mp.id);
+                                setMpMandorId(mp.mandorId);
+                                setMpDesignatorId(mp.designatorId);
+                                setMpHarga(String(mp.hargaSatuan));
+                                setMpDialogOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => void deleteEntity("mandorPrices", mp.id)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center text-muted-foreground">
+                        Belum ada harga khusus per mandor. Jika belum diatur, Opname Mandor memakai Harga Standar Designator.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+          </div>
+
+          <Dialog open={mpDialogOpen} onOpenChange={setMpDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>
+                  {mpEditId ? "Edit Harga Khusus Mandor" : "Atur Harga Khusus Mandor"}
+                </DialogTitle>
+                <DialogDescription>
+                  Tentukan harga satuan khusus untuk kombinasi Mandor &amp; Designator ini.
+                </DialogDescription>
+              </DialogHeader>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveEntity(
+                    "mandorPrices",
+                    {
+                      mandorId: mpMandorId,
+                      designatorId: mpDesignatorId,
+                      hargaSatuan: Number(mpHarga) || 0,
+                    },
+                    mpEditId,
+                    () => {
+                      setMpDialogOpen(false);
+                      setMpEditId(null);
+                    }
+                  );
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Mandor</Label>
+                  <Select value={mpMandorId} onValueChange={(v) => setMpMandorId(String(v || ""))}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Pilih Mandor">{mpSelectedMandorLabel}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {mandors.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Designator</Label>
+                  <Select
+                    value={mpDesignatorId}
+                    onValueChange={(v) => {
+                      const nextId = String(v || "");
+                      setMpDesignatorId(nextId);
+                      const d = designators.find((x) => x.id === nextId);
+                      if (d && !mpEditId) setMpHarga(String(d.hargaSatuan));
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Pilih Designator">{mpSelectedDesLabel}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {designators.map((d) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          {d.code} — {d.jenis}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {mpSelectedDes && (
+                  <p className="text-xs text-muted-foreground">
+                    Harga Standar ({mpSelectedDes.satuan}): {formatRp(mpSelectedDes.hargaSatuan)}
+                  </p>
+                )}
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Harga Khusus Mandor (Rp)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={mpHarga}
+                    onChange={(e) => setMpHarga(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setMpDialogOpen(false)}>
+                    Batal
+                  </Button>
+                  <Button type="submit">
+                    <Save className="mr-1.5 h-4 w-4" />
+                    Simpan Harga
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+
+      {/* SETTINGS */}
+      {section === "settings" && (
+        <Card className="max-w-md">
+          <CardHeader>
+            <CardTitle className="text-base">Pengaturan Retensi &amp; Potongan HDPE</CardTitle>
+            <CardDescription>
+              Nilai ini otomatis dibaca oleh halaman Status LOP-LOP Mandor.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSaveSettings} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="retensi">Retensi (%)</Label>
+                <Input
+                  id="retensi"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="any"
+                  value={settings.retensiPersen}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, retensiPersen: Number(e.target.value) }))
+                  }
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="tol-hdpe">Toleransi HDPE (%)</Label>
+                <Input
+                  id="tol-hdpe"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="any"
+                  value={settings.hdpeToleransiPersen}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, hdpeToleransiPersen: Number(e.target.value) }))
+                  }
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="harga-hdpe">Harga Potongan HDPE per Meter (Rp)</Label>
+                <Input
+                  id="harga-hdpe"
+                  type="number"
+                  min={0}
+                  value={settings.hdpeHargaPerMeter}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, hdpeHargaPerMeter: Number(e.target.value) }))
+                  }
+                />
+              </div>
+              <Button type="submit">
+                <Save className="mr-1.5 h-4 w-4" />
+                Simpan Pengaturan
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

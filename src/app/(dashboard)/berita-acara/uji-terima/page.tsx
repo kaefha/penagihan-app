@@ -1,10 +1,5 @@
-import { ModulePlaceholder } from "@/components/layout/ModulePlaceholder";
+import { redirect } from "next/navigation";
 
-export default function BAUjiTerimaPage() {
-  return (
-    <ModulePlaceholder
-      title="Berita Acara Uji Terima"
-      description="Pembuatan dokumen Berita Acara Uji Terima (DOCX & PDF)."
-    />
-  );
+export default function BAUjiTerimaRedirectPage() {
+  redirect("/dokumen");
 }

@@ -1,21 +1,26 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  ClipboardCheck,
+  Calculator,
   Database,
-  FileCheck2,
+  FileCode2,
   FileSignature,
-  FileSpreadsheet,
   FileText,
   LayoutDashboard,
   Map,
-  Warehouse,
+  MapPin,
 } from "lucide-react";
+
+export interface NavSubItem {
+  title: string;
+  href: string;
+}
 
 export interface NavItem {
   title: string;
   href: string;
   icon: LucideIcon;
   description: string;
+  children?: NavSubItem[];
 }
 
 export interface NavGroup {
@@ -33,57 +38,56 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: LayoutDashboard,
         description: "Ringkasan aplikasi penagihan dan akses cepat modul.",
       },
-    ],
-  },
-  {
-    label: "Berita Acara",
-    items: [
       {
-        title: "BA Survei",
-        href: "/berita-acara/survei",
-        icon: FileText,
-        description: "Pembuatan dokumen Berita Acara Survei (DOCX & PDF).",
-      },
-      {
-        title: "BA Commissioning Test",
-        href: "/berita-acara/commissioning-test",
-        icon: ClipboardCheck,
-        description: "Pembuatan dokumen Berita Acara Commissioning Test.",
-      },
-      {
-        title: "BA Uji Terima",
-        href: "/berita-acara/uji-terima",
-        icon: FileCheck2,
-        description: "Pembuatan dokumen Berita Acara Uji Terima.",
+        title: "LOP",
+        href: "/lop",
+        icon: MapPin,
+        description: "Manajemen lokasi proyek, kesiapan dokumen, dan verifikasi 2-tahap.",
       },
     ],
   },
   {
-    label: "Draft Kontrak",
+    label: "Mandor",
     items: [
       {
-        title: "Kontrak Pekerjaan Mandor",
+        title: "Opname Mandor",
+        href: "/opname-mandor/status",
+        icon: Calculator,
+        description: "Status LOP mandor, input progress pekerjaan, dan kasbon mandor.",
+        children: [
+          { title: "Status LOP-LOP Mandor", href: "/opname-mandor/status" },
+          { title: "Input Progress Mandor", href: "/opname-mandor/progress" },
+          { title: "Input Kasbon Mandor", href: "/opname-mandor/kasbon" },
+        ],
+      },
+      {
+        title: "Kontrak",
         href: "/kontrak/pekerjaan-mandor",
         icon: FileSignature,
-        description: "Draft kontrak pekerjaan antara Mitra dan perusahaan.",
-      },
-      {
-        title: "Kontrak Pengajuan Upah",
-        href: "/kontrak/pengajuan-upah",
-        icon: FileSpreadsheet,
-        description: "Draft kontrak pengajuan upah kerja mandor.",
-      },
-      {
-        title: "Kontrak Pengajuan Gudang",
-        href: "/kontrak/pengajuan-gudang",
-        icon: Warehouse,
-        description: "Draft kontrak pengajuan gudang mandor.",
+        description: "Draft kontrak pekerjaan mandor, pengajuan upah, dan pengajuan gudang.",
+        children: [
+          { title: "Pekerjaan Mandor", href: "/kontrak/pekerjaan-mandor" },
+          { title: "Pengajuan Upah", href: "/kontrak/pengajuan-upah" },
+          { title: "Pengajuan Gudang", href: "/kontrak/pengajuan-gudang" },
+        ],
       },
     ],
   },
   {
     label: "Tools & Data",
     items: [
+      {
+        title: "Dokumen",
+        href: "/dokumen",
+        icon: FileText,
+        description: "Export dokumen Berita Acara Survei, BACT, dan BAUT per lokasi LOP.",
+      },
+      {
+        title: "Manajemen Template",
+        href: "/templates",
+        icon: FileCode2,
+        description: "Kelola versi template Word (.docx), atur manifest, dan tambah token kustom.",
+      },
       {
         title: "KML & DWG Tools",
         href: "/tools/kml-dwg",
@@ -92,19 +96,40 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         title: "Master Data",
-        href: "/master-data",
+        href: "/master-data/lop",
         icon: Database,
-        description: "Kelola data mandor, proyek, dan referensi pekerjaan.",
+        description: "Kelola LOP, designator, alat kerja, mandor, kontrak, surat pesanan, personel, dan penandatangan.",
+        children: [
+          { title: "LOP", href: "/master-data/lop" },
+          { title: "Designator", href: "/master-data/designator" },
+          { title: "Alat Kerja", href: "/master-data/alat-kerja" },
+          { title: "Mandor", href: "/master-data/mandor" },
+          { title: "Kontrak", href: "/master-data/kontrak" },
+          { title: "Surat Pesanan", href: "/master-data/surat-pesanan" },
+          { title: "Personel", href: "/master-data/personel" },
+          { title: "Penandatangan", href: "/master-data/penandatangan" },
+          { title: "Retensi & HDPE", href: "/master-data/pengaturan" },
+        ],
       },
     ],
   },
 ];
 
-export function findNavByPath(pathname: string): { group: string; item: NavItem } | null {
+export function isNavHrefActive(pathname: string, href: string): boolean {
+  return pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
+}
+
+export function findNavByPath(pathname: string): { group: string; item: NavItem; subTitle?: string } | null {
   for (const group of NAV_GROUPS) {
     for (const item of group.items) {
-      if (item.href === pathname) {
+      if (isNavHrefActive(pathname, item.href) && !item.children) {
         return { group: group.label, item };
+      }
+      if (item.children) {
+        const sub = item.children.find((c) => isNavHrefActive(pathname, c.href));
+        if (sub) {
+          return { group: group.label, item, subTitle: sub.title };
+        }
       }
     }
   }

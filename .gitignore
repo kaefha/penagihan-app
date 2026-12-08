@@ -75,3 +75,6 @@ yarn-error.log*
 next-env.d.ts
 
 certificates
+data/
+__pycache__/
+*.pyc

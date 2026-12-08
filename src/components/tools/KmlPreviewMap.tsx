@@ -10,7 +10,12 @@ export type MapStyleMode =
   | "google-satellite"
   | "google-hybrid"
   | "google-streets"
+  | "esri-imagery"
+  | "esri-streets"
+  | "esri-topo"
   | "carto-dark";
+
+export type LatLonBounds = [number, number, number, number];
 
 const TILE_CONFIGS: Record<MapStyleMode, { url: string; attribution: string; maxZoom: number }> = {
   osm: {
@@ -33,6 +38,21 @@ const TILE_CONFIGS: Record<MapStyleMode, { url: string; attribution: string; max
     attribution: "&copy; Google Maps",
     maxZoom: 21,
   },
+  "esri-imagery": {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri",
+    maxZoom: 19,
+  },
+  "esri-streets": {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri",
+    maxZoom: 19,
+  },
+  "esri-topo": {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri",
+    maxZoom: 19,
+  },
   "carto-dark": {
     url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
     attribution: "&copy; CARTO",
@@ -42,11 +62,65 @@ const TILE_CONFIGS: Record<MapStyleMode, { url: string; attribution: string; max
 
 const LAYER_COLORS = ["#2563eb", "#9333ea", "#059669", "#d97706", "#0891b2", "#db2777"];
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function haversineMeters(coords: [number, number][]): number {
+  let total = 0;
+  const R = 6371000;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const [lat1, lon1] = coords[i];
+    const [lat2, lon2] = coords[i + 1];
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) ** 2;
+    total += R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  return total;
+}
+
+function buildFeaturePopupHtml(feat: KmlFeature): string {
+  const lines = [
+    `<strong>${escapeHtml(feat.name)}</strong>`,
+    `<span style="color:#64748b">Layer: ${escapeHtml(feat.layer)}</span>`,
+  ];
+  if (feat.type === "Point" && feat.coordinates[0]) {
+    const [lat, lon] = feat.coordinates[0];
+    lines.push(`Koordinat: ${lat.toFixed(6)}, ${lon.toFixed(6)}`);
+  } else if (feat.type === "LineString") {
+    const len = haversineMeters(feat.coordinates);
+    lines.push(`Panjang: ${len.toFixed(1)} m (${feat.coordinates.length} titik)`);
+  } else if (feat.type === "Polygon") {
+    lines.push(`Area (${feat.coordinates.length} titik)`);
+  }
+  if (feat.description) {
+    lines.push(
+      `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #e2e8f0;white-space:pre-line">${escapeHtml(feat.description)}</div>`
+    );
+  }
+  return `<div style="font-size:0.875rem;max-width:260px">${lines.join("<br/>")}</div>`;
+}
+
 interface KmlPreviewMapProps {
   features: KmlFeature[];
   roads: OsmRoad[];
-  bounds: [number, number, number, number] | null;
+  bounds: LatLonBounds | null;
   mapMode: MapStyleMode;
+  drawBoxMode?: boolean;
+  customBox?: LatLonBounds | null;
+  onCustomBoxChange?: (box: LatLonBounds | null) => void;
+  onViewportChange?: (bounds: LatLonBounds) => void;
+  focusedFeature?: KmlFeature | null;
+  onSelectFeature?: (feature: KmlFeature) => void;
 }
 
 export default function KmlPreviewMap({
@@ -54,12 +128,34 @@ export default function KmlPreviewMap({
   roads,
   bounds,
   mapMode,
+  drawBoxMode = false,
+  customBox = null,
+  onCustomBoxChange,
+  onViewportChange,
+  focusedFeature = null,
+  onSelectFeature,
 }: KmlPreviewMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const overlayRef = useRef<L.LayerGroup | null>(null);
+  const boxLayerRef = useRef<L.Rectangle | null>(null);
   const lastBoundsKeyRef = useRef<string>("");
+  const onViewportRef = useRef(onViewportChange);
+  const onCustomBoxRef = useRef(onCustomBoxChange);
+  const onSelectFeatureRef = useRef(onSelectFeature);
+
+  useEffect(() => {
+    onViewportRef.current = onViewportChange;
+  }, [onViewportChange]);
+
+  useEffect(() => {
+    onCustomBoxRef.current = onCustomBoxChange;
+  }, [onCustomBoxChange]);
+
+  useEffect(() => {
+    onSelectFeatureRef.current = onSelectFeature;
+  }, [onSelectFeature]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -70,14 +166,22 @@ export default function KmlPreviewMap({
     });
     const overlay = L.layerGroup().addTo(map);
 
+    const emitViewport = () => {
+      const b = map.getBounds();
+      onViewportRef.current?.([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]);
+    };
+    map.on("moveend zoomend", emitViewport);
+
     mapRef.current = map;
     overlayRef.current = overlay;
 
     return () => {
+      map.off("moveend zoomend", emitViewport);
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
       overlayRef.current = null;
+      boxLayerRef.current = null;
     };
   }, []);
 
@@ -97,30 +201,130 @@ export default function KmlPreviewMap({
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map) return;
+
+    if (drawBoxMode) {
+      map.dragging.disable();
+      map.getContainer().style.cursor = "crosshair";
+    } else {
+      map.dragging.enable();
+      map.getContainer().style.cursor = "";
+      return;
+    }
+
+    let startLatLng: L.LatLng | null = null;
+    let tempRect: L.Rectangle | null = null;
+
+    const onMouseDown = (e: L.LeafletMouseEvent) => {
+      startLatLng = e.latlng;
+      if (tempRect) {
+        map.removeLayer(tempRect);
+      }
+      tempRect = L.rectangle(L.latLngBounds(startLatLng, startLatLng), {
+        color: "#f59e0b",
+        weight: 2,
+        dashArray: "6 4",
+        fillOpacity: 0.15,
+      }).addTo(map);
+    };
+
+    const onMouseMove = (e: L.LeafletMouseEvent) => {
+      if (!startLatLng || !tempRect) return;
+      tempRect.setBounds(L.latLngBounds(startLatLng, e.latlng));
+    };
+
+    const onMouseUp = (e: L.LeafletMouseEvent) => {
+      if (!startLatLng) return;
+      const b = L.latLngBounds(startLatLng, e.latlng);
+      startLatLng = null;
+      if (tempRect) {
+        map.removeLayer(tempRect);
+        tempRect = null;
+      }
+      if (b.getNorth() - b.getSouth() > 0.00005 && b.getEast() - b.getWest() > 0.00005) {
+        onCustomBoxRef.current?.([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]);
+      }
+    };
+
+    map.on("mousedown", onMouseDown);
+    map.on("mousemove", onMouseMove);
+    map.on("mouseup", onMouseUp);
+
+    return () => {
+      map.off("mousedown", onMouseDown);
+      map.off("mousemove", onMouseMove);
+      map.off("mouseup", onMouseUp);
+      if (tempRect) {
+        map.removeLayer(tempRect);
+      }
+      map.dragging.enable();
+      map.getContainer().style.cursor = "";
+    };
+  }, [drawBoxMode]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (boxLayerRef.current) {
+      map.removeLayer(boxLayerRef.current);
+      boxLayerRef.current = null;
+    }
+    if (customBox) {
+      boxLayerRef.current = L.rectangle(
+        [
+          [customBox[0], customBox[1]],
+          [customBox[2], customBox[3]],
+        ],
+        {
+          color: "#f59e0b",
+          weight: 2,
+          dashArray: "6 4",
+          fillOpacity: 0.1,
+        }
+      ).addTo(map);
+    }
+  }, [customBox]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     const overlay = overlayRef.current;
     if (!map || !overlay) return;
 
     overlay.clearLayers();
 
-    // Draw selected roads first
     for (const road of roads) {
+      const isWaterway = road.highway.startsWith("waterway:");
       const isMajor = ["motorway", "trunk", "primary"].includes(road.highway);
       const isCollector = ["secondary", "tertiary"].includes(road.highway);
-      const color = isMajor ? "#ef4444" : isCollector ? "#f97316" : "#64748b";
-      const weight = isMajor ? 4 : isCollector ? 3 : 2;
+      const color = isWaterway
+        ? "#0ea5e9"
+        : isMajor
+          ? "#ef4444"
+          : isCollector
+            ? "#f97316"
+            : "#64748b";
+      const weight = isWaterway
+        ? road.highway === "waterway:river" || road.highway === "waterway:canal"
+          ? 3.5
+          : 2.5
+        : isMajor
+          ? 4
+          : isCollector
+            ? 3
+            : 2;
 
       L.polyline(road.coordinates, {
         color,
         weight,
-        opacity: 0.85,
+        opacity: 0.9,
       })
         .bindPopup(
-          `<div class="text-xs"><strong>${road.name}</strong><br/>Tipe: ${road.highway}</div>`
+          `<div class="text-xs"><strong>${escapeHtml(road.name)}</strong><br/>Tipe: ${escapeHtml(road.highway)}</div>`
         )
         .addTo(overlay);
     }
 
-    // Draw selected KML features
     const layerColorMap = new Map<string, string>();
     for (const feat of features) {
       if (!layerColorMap.has(feat.layer)) {
@@ -129,30 +333,44 @@ export default function KmlPreviewMap({
           LAYER_COLORS[layerColorMap.size % LAYER_COLORS.length]
         );
       }
-      const color = layerColorMap.get(feat.layer) || "#2563eb";
+      const color = feat.color || layerColorMap.get(feat.layer) || "#2563eb";
+
+      const popupHtml = buildFeaturePopupHtml(feat);
 
       if (feat.type === "Point" && feat.coordinates[0]) {
         const [lat, lon] = feat.coordinates[0];
-        L.circleMarker([lat, lon], {
-          radius: 6,
-          color: "#ffffff",
-          weight: 2,
-          fillColor: color,
-          fillOpacity: 0.95,
-        })
-          .bindPopup(
-            `<div class="text-xs"><strong>${feat.name}</strong><br/>Layer: ${feat.layer}<br/>${lat.toFixed(6)}, ${lon.toFixed(6)}</div>`
-          )
-          .addTo(overlay);
+        if (feat.iconUrl) {
+          L.marker([lat, lon], {
+            icon: L.icon({
+              iconUrl: feat.iconUrl,
+              iconSize: [24, 24],
+              iconAnchor: [12, 24],
+              popupAnchor: [0, -24],
+            }),
+          })
+            .bindPopup(popupHtml)
+            .on("click", () => onSelectFeatureRef.current?.(feat))
+            .addTo(overlay);
+        } else {
+          L.circleMarker([lat, lon], {
+            radius: 6,
+            color: "#ffffff",
+            weight: 2,
+            fillColor: color,
+            fillOpacity: 0.95,
+          })
+            .bindPopup(popupHtml)
+            .on("click", () => onSelectFeatureRef.current?.(feat))
+            .addTo(overlay);
+        }
       } else if (feat.type === "LineString" && feat.coordinates.length >= 2) {
         L.polyline(feat.coordinates, {
           color,
           weight: 3.5,
           opacity: 0.95,
         })
-          .bindPopup(
-            `<div class="text-xs"><strong>${feat.name}</strong><br/>Layer: ${feat.layer}</div>`
-          )
+          .bindPopup(popupHtml)
+          .on("click", () => onSelectFeatureRef.current?.(feat))
           .addTo(overlay);
       } else if (feat.type === "Polygon" && feat.coordinates.length >= 3) {
         L.polygon(feat.coordinates, {
@@ -161,9 +379,8 @@ export default function KmlPreviewMap({
           fillColor: color,
           fillOpacity: 0.2,
         })
-          .bindPopup(
-            `<div class="text-xs"><strong>${feat.name}</strong><br/>Layer: ${feat.layer}</div>`
-          )
+          .bindPopup(popupHtml)
+          .on("click", () => onSelectFeatureRef.current?.(feat))
           .addTo(overlay);
       }
     }
@@ -182,6 +399,21 @@ export default function KmlPreviewMap({
       }
     }
   }, [features, roads, bounds]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusedFeature || focusedFeature.coordinates.length === 0) return;
+
+    if (focusedFeature.type === "Point") {
+      const [lat, lon] = focusedFeature.coordinates[0];
+      map.setView([lat, lon], Math.max(map.getZoom(), 18), { animate: true });
+    } else {
+      map.fitBounds(L.latLngBounds(focusedFeature.coordinates), {
+        padding: [40, 40],
+        maxZoom: 18,
+      });
+    }
+  }, [focusedFeature]);
 
   return <div ref={containerRef} className="h-[520px] w-full rounded-md border z-0" />;
 }

@@ -1,10 +1,5 @@
-import { ModulePlaceholder } from "@/components/layout/ModulePlaceholder";
+import { redirect } from "next/navigation";
 
-export default function MasterDataPage() {
-  return (
-    <ModulePlaceholder
-      title="Master Data"
-      description="Kelola data mandor, proyek, dan referensi pekerjaan."
-    />
-  );
+export default function MasterDataIndexPage() {
+  redirect("/master-data/lop");
 }

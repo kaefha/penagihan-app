@@ -32,15 +32,19 @@ export async function runCadEngine<T>(args: string[]): Promise<T> {
     }
     return parsed;
   } catch (err: unknown) {
+    let parsedError: string | null = null;
     if (err && typeof err === "object" && "stdout" in err && typeof err.stdout === "string") {
       try {
         const parsed = JSON.parse(err.stdout) as { error?: string };
         if (parsed.error) {
-          throw new Error(parsed.error);
+          parsedError = parsed.error;
         }
       } catch {
         // Ignore JSON parse fallback
       }
+    }
+    if (parsedError) {
+      throw new Error(parsedError);
     }
     throw err instanceof Error ? err : new Error("Gagal menjalankan engine CAD.");
   }

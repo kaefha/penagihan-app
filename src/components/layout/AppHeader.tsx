@@ -18,7 +18,7 @@ export function AppHeader() {
   }
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b bg-background px-4">
+    <header className="flex h-[64px] shrink-0 items-center justify-between border-b bg-background px-6">
       <div className="flex items-center gap-2">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-2 h-4" />
@@ -27,7 +27,15 @@ export function AppHeader() {
             <>
               <span className="text-muted-foreground">{current.group}</span>
               <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="font-medium text-foreground">{current.item.title}</span>
+              <span className={current.subTitle ? "text-muted-foreground" : "font-medium text-foreground"}>
+                {current.item.title}
+              </span>
+              {current.subTitle && (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="font-medium text-foreground">{current.subTitle}</span>
+                </>
+              )}
             </>
           ) : (
             <span className="font-medium text-foreground">Aplikasi Penagihan</span>

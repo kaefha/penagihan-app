@@ -9,6 +9,7 @@ export async function POST(request: Request) {
     const formData = await request.formData();
     const file = formData.get("file");
     const fetchRoads = formData.get("fetchRoads") !== "false";
+    const bufferMeters = Number(formData.get("bufferMeters") || "150");
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "File KML/KMZ tidak ditemukan." }, { status: 400 });
@@ -24,7 +25,12 @@ export async function POST(request: Request) {
     const buffer = Buffer.from(await file.arrayBuffer());
     await fs.writeFile(inputPath, buffer);
 
-    const args = ["parse-kml", inputPath];
+    const args = [
+      "parse-kml",
+      inputPath,
+      "--buffer",
+      String(Number.isFinite(bufferMeters) && bufferMeters > 0 ? bufferMeters : 150),
+    ];
     if (fetchRoads) args.push("--fetch-roads");
 
     const result = await runCadEngine(args);

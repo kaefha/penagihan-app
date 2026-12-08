@@ -1,3 +1,4 @@
+import base64
 import glob
 import json
 import math
@@ -6,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -13,11 +15,140 @@ import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
 import ezdxf
+from ezdxf import bbox as ezdxf_bbox
+from ezdxf.addons import Importer
 from pyproj import Transformer
+from shapely.geometry import LineString as ShapelyLineString, MultiPolygon, Polygon
+from shapely.ops import unary_union
+
+
+TEMPLATE_DXF_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "01 Referensi-Dokumen",
+    "TEMPLATE.dxf",
+)
+
+TEMPLATE_BLOCK_NAMES = [
+    "SYM_NEW_POLE",
+    "SYM_EXISTING_POLE",
+    "SYM_TIANG",
+    "SYM_ODP",
+    "SYM_ODC",
+    "SYM_HH",
+    "SYM_CLOSURE",
+    "SYM_OTB",
+    "SYM_SLACK_SUPPORT",
+    "SYM_STO_OLT",
+    "TOWER",
+    "FRAME",
+]
+
+
+def setup_cad_symbols(doc: Any) -> None:
+    if "DASHED" not in doc.linetypes:
+        doc.linetypes.add("DASHED", pattern=[4.0, 2.5, -1.5], description="Dashed __ __ __")
+    if "DASHDOT" not in doc.linetypes:
+        doc.linetypes.add("DASHDOT", pattern=[6.0, 3.0, -1.0, 0.5, -1.5], description="Dash dot _ . _")
+
+    if os.path.isfile(TEMPLATE_DXF_PATH):
+        try:
+            tmpl_doc = ezdxf.readfile(TEMPLATE_DXF_PATH)
+            importer = Importer(tmpl_doc, doc)
+            for bname in TEMPLATE_BLOCK_NAMES:
+                if bname in tmpl_doc.blocks and bname not in doc.blocks:
+                    importer.import_block(bname)
+            importer.finalize()
+        except Exception:
+            pass
+
+    # Fallback / built-in block definitions if not in TEMPLATE.dxf
+    b_attrs = {"layer": "0", "color": 256}
+
+    if "SYM_TIANG" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_TIANG")
+        blk.add_circle((0, 0), radius=1.5, dxfattribs=b_attrs)
+        blk.add_line((-1.06, -1.06), (1.06, 1.06), dxfattribs=b_attrs)
+        blk.add_line((-1.06, 1.06), (1.06, -1.06), dxfattribs=b_attrs)
+
+    if "SYM_TIANG_EX" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_TIANG_EX")
+        blk.add_circle((0, 0), radius=1.5, dxfattribs=b_attrs)
+        blk.add_circle((0, 0), radius=0.8, dxfattribs=b_attrs)
+
+    if "SYM_ODP" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODP")
+        r = 2.0
+        pts = [(0.0, r), (-r * 0.866, -r * 0.5), (r * 0.866, -r * 0.5)]
+        blk.add_lwpolyline(pts, close=True, dxfattribs=b_attrs)
+        blk.add_circle((0, 0), radius=0.35, dxfattribs=b_attrs)
+
+    if "SYM_ODC" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODC")
+        s = 1.6
+        blk.add_lwpolyline([(-s, -s), (s, -s), (s, s), (-s, s)], close=True, dxfattribs=b_attrs)
+        blk.add_line((-s, -s), (s, s), dxfattribs=b_attrs)
+        blk.add_line((-s, s), (s, -s), dxfattribs=b_attrs)
+
+    if "SYM_HH" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_HH")
+        blk.add_lwpolyline([(-1.8, -1.1), (1.8, -1.1), (1.8, 1.1), (-1.8, 1.1)], close=True, dxfattribs=b_attrs)
+        blk.add_lwpolyline([(-1.2, -0.6), (1.2, -0.6), (1.2, 0.6), (-1.2, 0.6)], close=True, dxfattribs=b_attrs)
+
+    if "SYM_CLOSURE" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_CLOSURE")
+        d = 1.8
+        blk.add_lwpolyline([(0, d), (d, 0), (0, -d), (-d, 0)], close=True, dxfattribs=b_attrs)
+        blk.add_circle((0, 0), radius=0.45, dxfattribs=b_attrs)
+
+    if "SYM_SOLID_DOT" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_SOLID_DOT")
+        blk.add_circle((0, 0), radius=1.5, dxfattribs=b_attrs)
+        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
+        edge_path = hatch.paths.add_edge_path()
+        edge_path.add_arc(center=(0, 0), radius=1.5, start_angle=0, end_angle=360)
+
+    if "SYM_DEFAULT" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_DEFAULT")
+        blk.add_circle((0, 0), radius=1.5, dxfattribs=b_attrs)
+        blk.add_point((0, 0), dxfattribs=b_attrs)
+
+
+def detect_point_block(layer: str, name: str, desc: str) -> str:
+    text = f" {layer} {name} {desc} ".lower()
+    if any(k in text for k in ("tower", "site", "combat")):
+        return "TOWER"
+    if any(k in text for k in ("otb", "odf")):
+        return "SYM_OTB"
+    if any(k in text for k in ("slack",)):
+        return "SYM_SLACK_SUPPORT"
+    if any(k in text for k in ("sto", "olt")):
+        return "SYM_STO_OLT"
+    if any(k in text for k in ("handhole", "manhole", " hh ", " mh ", "hh-", "mh-", "hh_", "mh_")):
+        return "SYM_HH"
+    if any(k in text for k in ("odc", "cabinet", "kabinet")):
+        return "SYM_ODC"
+    if any(k in text for k in ("odp", "splitter")):
+        return "SYM_ODP"
+    if any(k in text for k in ("closure", "sambung", " jc ", "jc-")):
+        return "SYM_CLOSURE"
+    if any(k in text for k in ("eksisting", "existing", "lama", " te ", "te-", "te_")):
+        return "SYM_EXISTING_POLE"
+    if any(k in text for k in ("tiang", "pole", "t7", "t9", "t-7", "t-9", "pu-", " tn ", "tn-", "tn_")):
+        return "SYM_NEW_POLE"
+    return "SYM_DEFAULT"
+
+
+def detect_line_style(layer: str, name: str, desc: str) -> Tuple[str, float]:
+    text = f" {layer} {name} {desc} ".lower()
+    if any(k in text for k in ("galian", "trench", "boring", "bore", "duct", "subduct", "tanam", "kt")):
+        return "DASHED", 0.35
+    if any(k in text for k in ("rencana", "plan", "usulan")):
+        return "DASHDOT", 0.25
+    return "CONTINUOUS", 0.25
 
 
 def sanitize_layer_name(name: str, fallback: str = "KML_DEFAULT") -> str:
-    cleaned = re.sub(r'[<>\\/"\":;?*|=`,]', "_", name.strip())
+    cleaned = re.sub(r'[\r\n\t<>\\/"\":;?*|=`,]', "_", name.strip())
     cleaned = re.sub(r"\s+", "_", cleaned)
     cleaned = cleaned[:60].strip("_")
     return cleaned if cleaned else fallback
@@ -92,31 +223,163 @@ def local_tag(tag: str) -> str:
     return tag.split("}", 1)[-1] if "}" in tag else tag
 
 
-def parse_kml_file(file_path: str, fetch_roads: bool = False) -> Dict[str, Any]:
+def clean_kml_description(raw_desc: str) -> str:
+    if not raw_desc:
+        return ""
+    text = re.sub(r"<\s*br\s*/?\s*>", "\n", raw_desc, flags=re.IGNORECASE)
+    text = re.sub(r"</\s*(p|div|tr|li|h[1-6])\s*>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+    lines = [ln for ln in lines if ln]
+    return "\n".join(lines)
+
+
+def kml_color_to_hex(kml_col: str) -> Optional[str]:
+    col = kml_col.strip().lstrip("#")
+    if len(col) == 8:
+        # KML is aabbggrr -> CSS #rrggbb
+        rr = col[6:8]
+        gg = col[4:6]
+        bb = col[2:4]
+        return f"#{rr}{gg}{bb}"
+    if len(col) == 6:
+        return f"#{col}"
+    return None
+
+
+def extract_kmz_icons(file_path: str) -> Dict[str, str]:
+    icons: Dict[str, str] = {}
+    if not (file_path.lower().endswith(".kmz") or zipfile.is_zipfile(file_path)):
+        return icons
+    with zipfile.ZipFile(file_path, "r") as zf:
+        for name in zf.namelist():
+            lower = name.lower()
+            if lower.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")):
+                ext = lower.rsplit(".", 1)[-1]
+                mime = "image/jpeg" if ext in ("jpg", "jpeg") else "image/svg+xml" if ext == "svg" else f"image/{ext}"
+                b64 = base64.b64encode(zf.read(name)).decode("ascii")
+                icons[name] = f"data:{mime};base64,{b64}"
+    return icons
+
+
+def extract_kml_styles(
+    root: ET.Element, kmz_icons: Optional[Dict[str, str]] = None
+) -> Tuple[Dict[str, str], Dict[str, str]]:
+    styles: Dict[str, str] = {}
+    icons: Dict[str, str] = {}
+    style_maps: Dict[str, str] = {}
+    kmz_icons = kmz_icons or {}
+
+    def resolve_icon_href(href: str) -> str:
+        clean = href.strip()
+        if clean in kmz_icons:
+            return kmz_icons[clean]
+        if clean.startswith("http://maps.google.com/"):
+            return "https://" + clean[len("http://") :]
+        return clean
+
+    for el in root.iter():
+        tag = local_tag(el.tag)
+        sid = el.attrib.get("id")
+        if not sid:
+            continue
+        if tag == "Style":
+            for sub_tag in ("LineStyle", "IconStyle", "PolyStyle"):
+                sub = next((c for c in el if local_tag(c.tag) == sub_tag), None)
+                if sub is not None:
+                    col_el = next((c for c in sub if local_tag(c.tag) == "color"), None)
+                    if col_el is not None and col_el.text:
+                        hex_col = kml_color_to_hex(col_el.text)
+                        if hex_col and f"#{sid}" not in styles:
+                            styles[f"#{sid}"] = hex_col
+            icon_style = next((c for c in el if local_tag(c.tag) == "IconStyle"), None)
+            if icon_style is not None:
+                icon_el = next((c for c in icon_style if local_tag(c.tag) == "Icon"), None)
+                if icon_el is not None:
+                    href_el = next((c for c in icon_el if local_tag(c.tag) == "href"), None)
+                    if href_el is not None and href_el.text:
+                        icons[f"#{sid}"] = resolve_icon_href(href_el.text)
+        elif tag == "StyleMap":
+            for pair in el:
+                if local_tag(pair.tag) == "Pair":
+                    key_el = next((c for c in pair if local_tag(c.tag) == "key"), None)
+                    url_el = next((c for c in pair if local_tag(c.tag) == "styleUrl"), None)
+                    if (
+                        key_el is not None
+                        and (key_el.text or "").strip() == "normal"
+                        and url_el is not None
+                        and url_el.text
+                    ):
+                        style_maps[f"#{sid}"] = url_el.text.strip()
+                        break
+
+    for sm_id, target_url in style_maps.items():
+        if target_url in styles:
+            styles[sm_id] = styles[target_url]
+        if target_url in icons:
+            icons[sm_id] = icons[target_url]
+    return styles, icons
+
+
+def parse_kml_file(
+    file_path: str, fetch_roads: bool = False, buffer_meters: float = 150.0
+) -> Dict[str, Any]:
     raw = extract_kml_bytes(file_path)
+    kmz_icons = extract_kmz_icons(file_path)
     root = ET.fromstring(raw)
+    style_colors, style_icons = extract_kml_styles(root, kmz_icons)
 
     features: List[Dict[str, Any]] = []
     layers_set: Dict[str, int] = {}
     counter = 0
+    folder_counter = 0
 
-    def walk(node: ET.Element, folder_stack: List[str]) -> None:
-        nonlocal counter
+    def walk(node: ET.Element, folder_stack: List[str]) -> List[Dict[str, Any]]:
+        nonlocal counter, folder_counter
         tag = local_tag(node.tag)
 
         if tag in ("Document", "Folder"):
             name_el = next((c for c in node if local_tag(c.tag) == "name"), None)
             folder_name = (name_el.text or "").strip() if name_el is not None else ""
             next_stack = folder_stack + ([folder_name] if folder_name and tag == "Folder" else [])
+            children_nodes: List[Dict[str, Any]] = []
             for child in node:
-                walk(child, next_stack)
-            return
+                children_nodes.extend(walk(child, next_stack))
+
+            if tag == "Folder" and children_nodes:
+                folder_counter += 1
+                return [
+                    {
+                        "id": f"folder-{folder_counter}",
+                        "kind": "folder",
+                        "name": folder_name or f"Folder {folder_counter}",
+                        "children": children_nodes,
+                    }
+                ]
+            return children_nodes
 
         if tag == "Placemark":
             name_el = next((c for c in node if local_tag(c.tag) == "name"), None)
             desc_el = next((c for c in node if local_tag(c.tag) == "description"), None)
+            style_el = next((c for c in node if local_tag(c.tag) == "styleUrl"), None)
             pm_name = (name_el.text or "").strip() if name_el is not None else f"Item {counter + 1}"
-            pm_desc = (desc_el.text or "").strip() if desc_el is not None else ""
+            pm_desc = clean_kml_description((desc_el.text or "").strip()) if desc_el is not None else ""
+            style_url = (style_el.text or "").strip() if style_el is not None else ""
+            pm_color = style_colors.get(style_url)
+            pm_icon = style_icons.get(style_url)
+            inline_style = next((c for c in node if local_tag(c.tag) == "Style"), None)
+            if inline_style is not None and not pm_icon:
+                is_el = next((c for c in inline_style if local_tag(c.tag) == "IconStyle"), None)
+                ic_el = next((c for c in is_el if local_tag(c.tag) == "Icon"), None) if is_el is not None else None
+                hr_el = next((c for c in ic_el if local_tag(c.tag) == "href"), None) if ic_el is not None else None
+                if hr_el is not None and hr_el.text:
+                    raw_href = hr_el.text.strip()
+                    pm_icon = kmz_icons.get(
+                        raw_href,
+                        "https://" + raw_href[len("http://") :]
+                        if raw_href.startswith("http://maps.google.com/")
+                        else raw_href,
+                    )
             layer_name = " / ".join(folder_stack) if folder_stack else "Default Layer"
 
             geoms: List[Tuple[str, List[List[float]]]] = []
@@ -140,26 +403,68 @@ def parse_kml_file(file_path: str, fetch_roads: bool = False) -> Dict[str, Any]:
                         pts = parse_coord_string(c_el.text)
                         if len(pts) >= 3:
                             geoms.append(("Polygon", pts))
+                elif t == "Track":
+                    track_pts: List[List[float]] = []
+                    for c_el in el:
+                        if local_tag(c_el.tag) == "coord" and c_el.text:
+                            parts = c_el.text.strip().split()
+                            if len(parts) >= 2:
+                                try:
+                                    track_pts.append([float(parts[1]), float(parts[0])])
+                                except ValueError:
+                                    continue
+                    if len(track_pts) >= 2:
+                        geoms.append(("LineString", track_pts))
+                elif t == "LinearRing":
+                    # Standalone LinearRing not inside Polygon
+                    parent_is_poly = any(
+                        local_tag(p.tag) == "Polygon"
+                        for p in node.iter()
+                        if el in list(p.iter())
+                    )
+                    if not parent_is_poly:
+                        c_el = next((c for c in el.iter() if local_tag(c.tag) == "coordinates"), None)
+                        if c_el is not None and c_el.text:
+                            pts = parse_coord_string(c_el.text)
+                            if len(pts) >= 2:
+                                geoms.append(("LineString", pts))
 
+            item_nodes: List[Dict[str, Any]] = []
             for gtype, pts in geoms:
                 counter += 1
+                feat_id = f"kml-{counter}"
                 features.append(
                     {
-                        "id": f"kml-{counter}",
+                        "id": feat_id,
                         "name": pm_name,
                         "description": pm_desc,
                         "layer": layer_name,
                         "type": gtype,
+                        "color": pm_color,
+                        "iconUrl": pm_icon,
                         "coordinates": pts,
                     }
                 )
                 layers_set[layer_name] = layers_set.get(layer_name, 0) + 1
-            return
+                item_nodes.append(
+                    {
+                        "id": f"node-{feat_id}",
+                        "kind": "feature",
+                        "name": pm_name,
+                        "featureId": feat_id,
+                        "featureType": gtype,
+                        "color": pm_color,
+                        "iconUrl": pm_icon,
+                    }
+                )
+            return item_nodes
 
+        out_nodes: List[Dict[str, Any]] = []
         for child in node:
-            walk(child, folder_stack)
+            out_nodes.extend(walk(child, folder_stack))
+        return out_nodes
 
-    walk(root, [])
+    tree = walk(root, [])
 
     all_lats = [pt[0] for feat in features for pt in feat["coordinates"]]
     all_lons = [pt[1] for feat in features for pt in feat["coordinates"]]
@@ -171,8 +476,7 @@ def parse_kml_file(file_path: str, fetch_roads: bool = False) -> Dict[str, Any]:
     if all_lats and all_lons:
         min_lat, max_lat = min(all_lats), max(all_lats)
         min_lon, max_lon = min(all_lons), max(all_lons)
-        # Pad ~150m (~0.0015 deg) so surrounding roads are visible
-        pad = 0.0015
+        pad = max(10.0, buffer_meters) / 111320.0
         bounds = [min_lat - pad, min_lon - pad, max_lat + pad, max_lon + pad]
 
         if fetch_roads:
@@ -190,28 +494,129 @@ def parse_kml_file(file_path: str, fetch_roads: bool = False) -> Dict[str, Any]:
     return {
         "features": features,
         "layers": [{"name": k, "count": v} for k, v in layers_set.items()],
+        "tree": tree,
         "bounds": bounds,
         "roads": roads,
         "roadWarning": road_warning,
     }
 
 
-def fetch_osm_roads(bounds: List[float]) -> List[Dict[str, Any]]:
+EXCLUDED_HIGHWAY_TYPES = {"steps", "elevator", "platform", "proposed"}
+WATERWAY_TYPES = {"river", "stream", "canal", "drain", "ditch", "brook"}
+
+OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://lz4.overpass-api.de/api/interpreter",
+]
+
+
+def _fetch_osm_api_tile(south: float, west: float, north: float, east: float) -> List[Dict[str, Any]]:
+    url = f"https://api.openstreetmap.org/api/0.6/map?bbox={west},{south},{east},{north}"
+    req = urllib.request.Request(url, headers={"User-Agent": "AplikasiPenagihan-KML2DWG/1.0"})
+    with urllib.request.urlopen(req, timeout=18) as resp:
+        root = ET.fromstring(resp.read())
+
+    nodes: Dict[str, Tuple[float, float]] = {}
+    for n in root.findall("node"):
+        nid = n.attrib.get("id")
+        lat = n.attrib.get("lat")
+        lon = n.attrib.get("lon")
+        if nid and lat and lon:
+            nodes[nid] = (float(lat), float(lon))
+
+    roads: List[Dict[str, Any]] = []
+    for w in root.findall("way"):
+        tags = {t.attrib["k"]: t.attrib["v"] for t in w.findall("tag") if "k" in t.attrib and "v" in t.attrib}
+        hw = tags.get("highway")
+        ww = tags.get("waterway")
+        if hw and hw not in EXCLUDED_HIGHWAY_TYPES:
+            coords = [list(nodes[nd.attrib["ref"]]) for nd in w.findall("nd") if nd.attrib.get("ref") in nodes]
+            if len(coords) < 2:
+                continue
+            name = (
+                tags.get("name")
+                or tags.get("official_name")
+                or tags.get("alt_name")
+                or tags.get("ref")
+                or f"Jalan ({hw})"
+            )
+            roads.append(
+                {
+                    "id": f"road-{w.attrib.get('id', len(roads))}",
+                    "name": name,
+                    "highway": hw,
+                    "coordinates": coords,
+                }
+            )
+        elif ww and ww in WATERWAY_TYPES:
+            coords = [list(nodes[nd.attrib["ref"]]) for nd in w.findall("nd") if nd.attrib.get("ref") in nodes]
+            if len(coords) < 2:
+                continue
+            name = tags.get("name") or f"Sungai ({ww})"
+            roads.append(
+                {
+                    "id": f"water-{w.attrib.get('id', len(roads))}",
+                    "name": name,
+                    "highway": f"waterway:{ww}",
+                    "coordinates": coords,
+                }
+            )
+    return roads
+
+
+def fetch_osm_roads(bounds: List[float], depth: int = 0) -> List[Dict[str, Any]]:
     south, west, north, east = bounds
+    try:
+        return _fetch_osm_api_tile(south, west, north, east)
+    except urllib.error.HTTPError as exc:
+        # If bbox has too many nodes (>50k), split into 2x2 tiles up to depth 2
+        if exc.code == 400 and depth < 2:
+            mid_lat = (south + north) / 2.0
+            mid_lon = (west + east) / 2.0
+            tiles = [
+                [south, west, mid_lat, mid_lon],
+                [south, mid_lon, mid_lat, east],
+                [mid_lat, west, north, mid_lon],
+                [mid_lat, mid_lon, north, east],
+            ]
+            seen_ids = set()
+            merged: List[Dict[str, Any]] = []
+            for t in tiles:
+                for r in fetch_osm_roads(t, depth=depth + 1):
+                    if r["id"] not in seen_ids:
+                        seen_ids.add(r["id"])
+                        merged.append(r)
+            return merged
+    except Exception:
+        pass
+
+    # Fallback to Overpass API if OSM v0.6 fails
     query = (
-        f'[out:json][timeout:20];'
-        f'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|living_street)$"]'
-        f'({south},{west},{north},{east});'
+        f'[out:json][timeout:15];'
+        f'(way["highway"]({south},{west},{north},{east});'
+        f'way["waterway"~"^(river|stream|canal|drain|ditch|brook)$"]({south},{west},{north},{east}););'
         f'out body;>;out skel qt;'
     )
     data = urllib.parse.urlencode({"data": query}).encode("utf-8")
-    req = urllib.request.Request(
-        "https://overpass-api.de/api/interpreter",
-        data=data,
-        headers={"User-Agent": "AplikasiPenagihan-KML2DWG/1.0"},
-    )
-    with urllib.request.urlopen(req, timeout=22) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+
+    payload: Optional[Dict[str, Any]] = None
+    last_error: Optional[Exception] = None
+    for endpoint in OVERPASS_ENDPOINTS:
+        try:
+            req = urllib.request.Request(
+                endpoint,
+                data=data,
+                headers={"User-Agent": "AplikasiPenagihan-KML2DWG/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=14) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+                break
+        except Exception as exc:
+            last_error = exc
+            continue
+
+    if payload is None:
+        raise RuntimeError(f"Server OSM/Overpass gagal merespons ({last_error})")
 
     nodes: Dict[int, Tuple[float, float]] = {}
     for el in payload.get("elements", []):
@@ -225,17 +630,113 @@ def fetch_osm_roads(bounds: List[float]) -> List[Dict[str, Any]]:
             if len(coords) < 2:
                 continue
             tags = el.get("tags", {})
-            hw = tags.get("highway", "unclassified")
-            name = tags.get("name") or f"Jalan ({hw})"
+            if "waterway" in tags:
+                ww = tags["waterway"]
+                name = tags.get("name") or f"Sungai ({ww})"
+                hw_val = f"waterway:{ww}"
+            else:
+                hw_val = tags.get("highway", "unclassified")
+                name = (
+                    tags.get("name")
+                    or tags.get("official_name")
+                    or tags.get("alt_name")
+                    or tags.get("ref")
+                    or f"Jalan ({hw_val})"
+                )
             roads.append(
                 {
                     "id": f"road-{el['id']}",
                     "name": name,
-                    "highway": hw,
+                    "highway": hw_val,
                     "coordinates": coords,
                 }
             )
     return roads
+
+
+def fetch_osm_roads_checked(bounds: List[float]) -> Dict[str, Any]:
+    south, west, north, east = bounds
+    lat_span = north - south
+    lon_span = east - west
+    if lat_span > 0.25 or lon_span > 0.25:
+        return {
+            "ok": True,
+            "roads": [],
+            "roadWarning": "Area terlalu luas (>25 km) untuk mengambil jaringan jalan otomatis. Silakan zoom lebih dekat.",
+        }
+    try:
+        roads = fetch_osm_roads(bounds)
+        return {"ok": True, "roads": roads, "roadWarning": None}
+    except Exception as exc:
+        return {"ok": True, "roads": [], "roadWarning": f"Gagal mengambil data jalan OSM: {exc}"}
+
+
+def offset_polyline(pts: List[Tuple[float, float]], offset: float) -> List[Tuple[float, float]]:
+    if len(pts) < 2:
+        return pts
+    normals: List[Tuple[float, float]] = []
+    for i in range(len(pts) - 1):
+        dx = pts[i + 1][0] - pts[i][0]
+        dy = pts[i + 1][1] - pts[i][1]
+        length = math.hypot(dx, dy)
+        if length == 0:
+            normals.append((0.0, 0.0))
+        else:
+            normals.append((-dy / length, dx / length))
+
+    result: List[Tuple[float, float]] = []
+    for i, (x, y) in enumerate(pts):
+        if i == 0:
+            nx, ny = normals[0]
+        elif i == len(pts) - 1:
+            nx, ny = normals[-1]
+        else:
+            nx1, ny1 = normals[i - 1]
+            nx2, ny2 = normals[i]
+            ax, ay = nx1 + nx2, ny1 + ny2
+            alen = math.hypot(ax, ay)
+            if alen < 1e-6:
+                nx, ny = nx1, ny1
+            else:
+                nx, ny = ax / alen, ay / alen
+        result.append((x + nx * offset, y + ny * offset))
+    return result
+
+
+def dxf_to_dwg_oda(dxf_path: str, dwg_path: str, oda_exe: str) -> None:
+    in_dir = os.path.dirname(os.path.abspath(dxf_path))
+    out_dir = os.path.dirname(os.path.abspath(dwg_path))
+    os.makedirs(out_dir, exist_ok=True)
+    dxf_name = os.path.basename(dxf_path)
+    proc = subprocess.run(
+        [oda_exe, in_dir, out_dir, "ACAD2018", "DWG", "0", "1", dxf_name],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    expected_dwg = os.path.join(out_dir, os.path.splitext(dxf_name)[0] + ".dwg")
+    if expected_dwg != os.path.abspath(dwg_path) and os.path.isfile(expected_dwg):
+        shutil.move(expected_dwg, dwg_path)
+    if not os.path.isfile(dwg_path):
+        raise RuntimeError(f"ODA File Converter gagal membuat DWG (exit {proc.returncode}).")
+
+
+def dwg_to_dxf_oda(dwg_path: str, dxf_path: str, oda_exe: str) -> None:
+    in_dir = os.path.dirname(os.path.abspath(dwg_path))
+    out_dir = os.path.dirname(os.path.abspath(dxf_path))
+    os.makedirs(out_dir, exist_ok=True)
+    dwg_name = os.path.basename(dwg_path)
+    proc = subprocess.run(
+        [oda_exe, in_dir, out_dir, "ACAD2018", "DXF", "0", "1", dwg_name],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    expected_dxf = os.path.join(out_dir, os.path.splitext(dwg_name)[0] + ".dxf")
+    if expected_dxf != os.path.abspath(dxf_path) and os.path.isfile(expected_dxf):
+        shutil.move(expected_dxf, dxf_path)
+    if not os.path.isfile(dxf_path):
+        raise RuntimeError(f"ODA File Converter gagal membaca DWG (exit {proc.returncode}).")
 
 
 def dxf_to_dwg_autocad(dxf_path: str, dwg_path: str, accore: str) -> None:
@@ -289,7 +790,21 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
     roads: List[Dict[str, Any]] = payload.get("roads", [])
     options: Dict[str, Any] = payload.get("options", {})
     include_coord_labels = bool(options.get("includeCoordLabels", True))
+    include_desc_labels = bool(options.get("includeDescLabels", True))
     include_road_labels = bool(options.get("includeRoadLabels", True))
+    include_frame = bool(options.get("includeFrame", False))
+    road_style = str(options.get("roadStyle", "centerline")).lower()
+    road_width = float(options.get("roadWidth", 6.0))
+    if not math.isfinite(road_width) or road_width <= 0:
+        road_width = 6.0
+    road_thickness = float(options.get("roadThickness", 0.0))
+    if not math.isfinite(road_thickness) or road_thickness < 0:
+        road_thickness = 0.0
+    symbol_scale = float(options.get("symbolScale", 1.0))
+    if not math.isfinite(symbol_scale) or symbol_scale <= 0:
+        symbol_scale = 1.0
+    layer_symbols: Dict[str, str] = options.get("layerSymbols", {}) or {}
+    layer_colors_opt: Dict[str, int] = options.get("layerColors", {}) or {}
     target_format = options.get("format", "dwg").lower()
 
     all_pts = [pt for feat in features for pt in feat.get("coordinates", [])]
@@ -304,23 +819,97 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
     transformer = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
 
     doc = ezdxf.new("R2018")
+    doc.header["$PDMODE"] = 35
+    doc.header["$PDSIZE"] = max(0.2, 0.8 * symbol_scale)
+    setup_cad_symbols(doc)
     msp = doc.modelspace()
+    utm_xs: List[float] = []
+    utm_ys: List[float] = []
+    placed_label_boxes: List[Tuple[float, float, float, float]] = []
+    unit_scale_cache: Dict[str, float] = {}
 
-    # Standard road & label layers
+    def get_unit_symbol_scale(block_name: str) -> float:
+        """Hitung skala dasar agar nilai symbolScale=1 menghasilkan simbol sekitar ±1 meter."""
+        if block_name in unit_scale_cache:
+            return unit_scale_cache[block_name]
+        if block_name == "TOWER":
+            unit_scale_cache[block_name] = 0.2 / 3.0
+            return unit_scale_cache[block_name]
+        base = 1.0 / 3.0
+        if block_name in doc.blocks:
+            try:
+                ext = ezdxf_bbox.extents(doc.blocks[block_name])
+                if ext.has_data:
+                    max_dim = max(float(ext.size.x), float(ext.size.y))
+                    if max_dim > 0.05:
+                        base = 1.0 / max_dim
+            except Exception:
+                pass
+        unit_scale_cache[block_name] = base
+        return base
+
+    def place_non_overlapping_mtext(
+        text_content: str,
+        anchor_x: float,
+        anchor_y: float,
+        layer_name: str,
+        char_height: float = 1.6,
+        max_width: float = 45.0,
+    ) -> None:
+        lines = [ln for ln in text_content.splitlines() if ln.strip()]
+        if not lines:
+            return
+        est_w = min(max_width, max(len(ln) for ln in lines) * char_height * 0.65)
+        wrapped_lines = sum(max(1, math.ceil(len(ln) * char_height * 0.65 / max_width)) for ln in lines)
+        est_h = max(char_height * 1.6, wrapped_lines * char_height * 1.55)
+
+        x = anchor_x
+        y = anchor_y
+        for _ in range(30):
+            box = (x, y - est_h, x + est_w, y)
+            overlaps = any(
+                not (box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3])
+                for b in placed_label_boxes
+            )
+            if not overlaps:
+                placed_label_boxes.append(box)
+                break
+            y -= est_h + 1.5
+        else:
+            placed_label_boxes.append((x, y - est_h, x + est_w, y))
+
+        mtext_str = "\\P".join(lines)
+        mtext = msp.add_mtext(
+            mtext_str,
+            dxfattribs={
+                "layer": layer_name,
+                "char_height": char_height,
+                "width": max_width,
+            },
+        )
+        mtext.set_location((x, y))
+
+    # Standard road, river & label layers (road lines & text labels white = ACI 7, river cyan = ACI 4)
     road_layers = {
-        "JALAN_UTAMA": 1,       # Red
-        "JALAN_KOLEKTOR": 30,   # Orange
-        "JALAN_LINGKUNGAN": 8,  # Gray
-        "NAMA_JALAN": 7,        # White/Black
-        "KML_LABEL": 3,         # Green
+        "JALAN_UTAMA": 7,
+        "JALAN_KOLEKTOR": 7,
+        "JALAN_LINGKUNGAN": 7,
+        "JALAN_GABUNGAN": 7,
+        "NAMA_JALAN": 7,
+        "SUNGAI": 4,
+        "KML_LABEL": 7,
     }
     for lname, color in road_layers.items():
         if lname not in doc.layers:
             doc.layers.add(lname, color=color)
 
     # Draw roads
-    major_hw = {"motorway", "trunk", "primary"}
-    collector_hw = {"secondary", "tertiary"}
+    major_hw = {"motorway", "trunk", "primary", "motorway_link", "trunk_link", "primary_link"}
+    collector_hw = {"secondary", "tertiary", "secondary_link", "tertiary_link"}
+    road_buffers: List[Any] = []
+    placed_road_labels: Dict[str, List[Tuple[float, float]]] = {}
+    half_width = road_width / 2.0
+
     for road in roads:
         coords = road.get("coordinates", [])
         if len(coords) < 2:
@@ -334,16 +923,84 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
             lname = "JALAN_LINGKUNGAN"
 
         utm_pts = [transformer.transform(lon, lat) for lat, lon in coords]
-        msp.add_lwpolyline(utm_pts, dxfattribs={"layer": lname})
+        for ux, uy in utm_pts:
+            utm_xs.append(ux)
+            utm_ys.append(uy)
+
+        if hw.startswith("waterway:"):
+            msp.add_lwpolyline(
+                utm_pts,
+                dxfattribs={"layer": "SUNGAI", "const_width": max(road_thickness, 0.35)},
+            )
+            if include_road_labels and road.get("name") and not road["name"].startswith("Sungai ("):
+                mid_idx = len(utm_pts) // 2
+                mx, my = utm_pts[mid_idx]
+                place_non_overlapping_mtext(road["name"], mx, my, "SUNGAI", char_height=1.8, max_width=40.0)
+            continue
+
+        road_attribs: Dict[str, Any] = {"layer": lname}
+        if road_thickness > 0:
+            road_attribs["const_width"] = road_thickness
+
+        if road_style == "double-line":
+            road_buffers.append(
+                ShapelyLineString(utm_pts).buffer(
+                    half_width,
+                    quad_segs=4,
+                    cap_style="round",
+                    join_style="round",
+                )
+            )
+        else:
+            simple_pts = list(ShapelyLineString(utm_pts).simplify(0.2).coords)
+            msp.add_lwpolyline(simple_pts, dxfattribs=road_attribs)
 
         if include_road_labels and road.get("name") and not road["name"].startswith("Jalan ("):
             mid_idx = len(utm_pts) // 2
             mx, my = utm_pts[mid_idx]
-            msp.add_text(
-                road["name"],
-                height=2.0,
-                dxfattribs={"layer": "NAMA_JALAN"},
-            ).set_placement((mx, my))
+            prev_pts = placed_road_labels.get(road["name"], [])
+            too_close = any(math.hypot(mx - px, my - py) < 80.0 for px, py in prev_pts)
+            if not too_close:
+                placed_road_labels.setdefault(road["name"], []).append((mx, my))
+                p_prev = utm_pts[max(0, mid_idx - 1)]
+                p_next = utm_pts[min(len(utm_pts) - 1, mid_idx + 1)]
+                angle = math.degrees(math.atan2(p_next[1] - p_prev[1], p_next[0] - p_prev[0]))
+                if angle > 90.0:
+                    angle -= 180.0
+                elif angle <= -90.0:
+                    angle += 180.0
+                mt = msp.add_mtext(
+                    road["name"],
+                    dxfattribs={
+                        "layer": "NAMA_JALAN",
+                        "char_height": 2.0,
+                        "width": 60.0,
+                    },
+                )
+                mt.set_location((mx, my), rotation=angle, attachment_point=5)
+
+    if road_style == "double-line" and road_buffers:
+        merged = unary_union(road_buffers).simplify(0.25, preserve_topology=True)
+        polys: List[Polygon] = []
+        if isinstance(merged, Polygon):
+            polys = [merged]
+        elif isinstance(merged, MultiPolygon):
+            polys = list(merged.geoms)
+        elif hasattr(merged, "geoms"):
+            polys = [g for g in merged.geoms if isinstance(g, Polygon)]
+
+        merged_attribs: Dict[str, Any] = {"layer": "JALAN_GABUNGAN"}
+        if road_thickness > 0:
+            merged_attribs["const_width"] = road_thickness
+
+        for poly in polys:
+            ext_pts = list(poly.exterior.coords)
+            if len(ext_pts) >= 3:
+                msp.add_lwpolyline(ext_pts, close=True, dxfattribs=merged_attribs)
+            for interior in poly.interiors:
+                int_pts = list(interior.coords)
+                if len(int_pts) >= 3:
+                    msp.add_lwpolyline(int_pts, close=True, dxfattribs=merged_attribs)
 
     # Draw KML features grouped by layer
     layer_colors = [5, 6, 4, 2, 40, 140, 210]
@@ -353,63 +1010,153 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
         raw_layer = feat.get("layer", "Default")
         lname = sanitize_layer_name(f"KML_{raw_layer}")
         if lname not in assigned_colors:
-            color = layer_colors[len(assigned_colors) % len(layer_colors)]
-            assigned_colors[lname] = color
+            fallback_color = layer_colors[len(assigned_colors) % len(layer_colors)]
+            chosen_color = int(layer_colors_opt.get(raw_layer, fallback_color))
+            assigned_colors[lname] = chosen_color
             if lname not in doc.layers:
-                doc.layers.add(lname, color=color)
+                doc.layers.add(lname, color=chosen_color)
 
         coords = feat.get("coordinates", [])
         ftype = feat.get("type")
         fname = feat.get("name", "")
+        fdesc = feat.get("description", "")
         if not coords:
             continue
 
         utm_pts = [transformer.transform(lon, lat) for lat, lon in coords]
+        for ux, uy in utm_pts:
+            utm_xs.append(ux)
+            utm_ys.append(uy)
 
         if ftype == "Point":
             px, py = utm_pts[0]
             lat0, lon0 = coords[0]
-            msp.add_point((px, py), dxfattribs={"layer": lname})
-            msp.add_circle((px, py), radius=1.5, dxfattribs={"layer": lname})
+            override = layer_symbols.get(raw_layer)
+            block_name = (
+                override
+                if override and (override.startswith("SYM_") or override == "TOWER")
+                else detect_point_block(raw_layer, fname, fdesc)
+            )
+            eff_scale = symbol_scale * get_unit_symbol_scale(block_name)
+            msp.add_blockref(
+                block_name,
+                (px, py),
+                dxfattribs={"layer": lname, "xscale": eff_scale, "yscale": eff_scale},
+            )
+            label_lines: List[str] = []
             if include_coord_labels:
-                label = f"{fname} ({lat0:.6f}, {lon0:.6f})" if fname else f"({lat0:.6f}, {lon0:.6f})"
-                msp.add_text(
-                    label,
-                    height=1.8,
-                    dxfattribs={"layer": "KML_LABEL"},
-                ).set_placement((px + 2.0, py + 1.5))
+                if fname:
+                    label_lines.append(fname)
+                label_lines.append(f"{lat0:.6f}, {lon0:.6f}")
+            if include_desc_labels and fdesc:
+                label_lines.append(fdesc)
+            if label_lines:
+                place_non_overlapping_mtext("\n".join(label_lines), px + 0.9 * symbol_scale, py + 0.7 * symbol_scale, "KML_LABEL")
         elif ftype == "LineString" and len(utm_pts) >= 2:
-            msp.add_lwpolyline(utm_pts, dxfattribs={"layer": lname})
+            override = layer_symbols.get(raw_layer)
+            if override == "LINE_DASHED":
+                ltype, lwidth = "DASHED", 0.35
+            elif override == "LINE_DASHDOT":
+                ltype, lwidth = "DASHDOT", 0.25
+            elif override == "LINE_CONTINUOUS":
+                ltype, lwidth = "CONTINUOUS", 0.25
+            else:
+                ltype, lwidth = detect_line_style(raw_layer, fname, fdesc)
+            msp.add_lwpolyline(
+                utm_pts,
+                dxfattribs={"layer": lname, "linetype": ltype, "const_width": lwidth},
+            )
+            label_lines = []
             if include_coord_labels and fname:
+                label_lines.append(fname)
+            if include_desc_labels and fdesc:
+                label_lines.append(fdesc)
+            if label_lines:
                 mx, my = utm_pts[len(utm_pts) // 2]
-                msp.add_text(
-                    fname,
-                    height=1.8,
-                    dxfattribs={"layer": "KML_LABEL"},
-                ).set_placement((mx, my + 1.5))
+                place_non_overlapping_mtext("\n".join(label_lines), mx + 1.5, my + 2.0, "KML_LABEL")
         elif ftype == "Polygon" and len(utm_pts) >= 3:
             msp.add_lwpolyline(utm_pts, close=True, dxfattribs={"layer": lname})
+            label_lines = []
+            if include_coord_labels and fname:
+                label_lines.append(fname)
+            if include_desc_labels and fdesc:
+                label_lines.append(fdesc)
+            if label_lines:
+                cx_poly = sum(p[0] for p in utm_pts) / len(utm_pts)
+                cy_poly = sum(p[1] for p in utm_pts) / len(utm_pts)
+                place_non_overlapping_mtext("\n".join(label_lines), cx_poly, cy_poly, "KML_LABEL")
+
+    if utm_xs and utm_ys:
+        min_x, max_x = min(utm_xs), max(utm_xs)
+        min_y, max_y = min(utm_ys), max(utm_ys)
+        cx = (min_x + max_x) / 2.0
+        cy = (min_y + max_y) / 2.0
+        span_x = max(max_x - min_x, 40.0)
+        span_y = max(max_y - min_y, 30.0)
+
+        if include_frame and "FRAME" in doc.blocks:
+            # FRAME block bounds: x=[-741.3, -30.04] (w=711.26), y=[13.28, 516.24] (h=502.96)
+            # Left ~76% is the map viewport area
+            map_w = 540.0
+            map_h = 460.0
+            scale = max(span_x / map_w, span_y / map_h) * 1.15
+            frame_map_cx = -741.3 + (map_w * 0.5)
+            frame_map_cy = 13.28 + (502.96 * 0.5)
+            ins_x = cx - frame_map_cx * scale
+            ins_y = cy - frame_map_cy * scale
+            if "Frame" not in doc.layers:
+                doc.layers.add("Frame", color=7)
+            msp.add_blockref(
+                "FRAME",
+                (ins_x, ins_y),
+                dxfattribs={"layer": "Frame", "xscale": scale, "yscale": scale},
+            )
+            min_x = min(min_x, ins_x - 741.3 * scale)
+            max_x = max(max_x, ins_x - 30.04 * scale)
+            min_y = min(min_y, ins_y + 13.28 * scale)
+            max_y = max(max_y, ins_y + 516.24 * scale)
+            cx = (min_x + max_x) / 2.0
+            cy = (min_y + max_y) / 2.0
+
+        view_h = max((max_y - min_y) * 1.15, (max_x - min_x) * 0.7, 50.0)
+        doc.header["$EXTMIN"] = (min_x, min_y, 0.0)
+        doc.header["$EXTMAX"] = (max_x, max_y, 0.0)
+        doc.set_modelspace_vport(view_h, center=(cx, cy))
 
     os.makedirs(output_dir, exist_ok=True)
     dxf_path = os.path.join(output_dir, f"{basename}.dxf")
     doc.saveas(dxf_path)
 
     if target_format == "dwg":
+        dwg_path = os.path.join(output_dir, f"{basename}.dwg")
         accore = find_accoreconsole()
+        oda = find_oda_converter()
+        dxf2dwg = shutil.which("dxf2dwg")
+
         if accore:
-            dwg_path = os.path.join(output_dir, f"{basename}.dwg")
             dxf_to_dwg_autocad(dxf_path, dwg_path, accore)
-            return {
-                "ok": True,
-                "format": "dwg",
-                "filePath": dwg_path,
-                "epsg": epsg,
-                "utmZone": utm_zone,
-                "converter": os.path.basename(os.path.dirname(accore)),
-                "featureCount": len(features),
-                "roadCount": len(roads),
-            }
-        raise RuntimeError("Tidak ditemukan AutoCAD Core Console untuk mengonversi DXF ke DWG.")
+            converter_name = os.path.basename(os.path.dirname(accore))
+        elif oda:
+            dxf_to_dwg_oda(dxf_path, dwg_path, oda)
+            converter_name = "ODAFileConverter"
+        elif dxf2dwg:
+            subprocess.run([dxf2dwg, "-y", "-o", dwg_path, dxf_path], check=True, timeout=60)
+            converter_name = "LibreDWG"
+        else:
+            raise RuntimeError(
+                "Tidak ditemukan AutoCAD Core Console, ODA File Converter, atau LibreDWG untuk mengonversi DXF ke DWG."
+            )
+
+        return {
+            "ok": True,
+            "format": "dwg",
+            "filePath": dwg_path,
+            "epsg": epsg,
+            "utmZone": utm_zone,
+            "converter": converter_name,
+            "featureCount": len(features),
+            "roadCount": len(roads),
+        }
 
     return {
         "ok": True,
@@ -428,11 +1175,21 @@ def read_dwg_file(input_path: str, work_dir: str, source_crs: str = "EPSG:32647"
     ext = os.path.splitext(input_path)[1].lower()
 
     if ext == ".dwg":
-        accore = find_accoreconsole()
-        if not accore:
-            raise RuntimeError("AutoCAD Core Console tidak ditemukan untuk membaca file .dwg.")
         dxf_path = os.path.join(work_dir, "converted.dxf")
-        dwg_to_dxf_autocad(input_path, dxf_path, accore)
+        accore = find_accoreconsole()
+        oda = find_oda_converter()
+        dwg2dxf = shutil.which("dwg2dxf")
+
+        if accore:
+            dwg_to_dxf_autocad(input_path, dxf_path, accore)
+        elif oda:
+            dwg_to_dxf_oda(input_path, dxf_path, oda)
+        elif dwg2dxf:
+            subprocess.run([dwg2dxf, "-y", "-o", dxf_path, input_path], check=True, timeout=60)
+        else:
+            raise RuntimeError(
+                "AutoCAD Core Console, ODA File Converter, atau LibreDWG tidak ditemukan untuk membaca file .dwg."
+            )
     elif ext == ".dxf":
         dxf_path = input_path
     else:
@@ -505,6 +1262,23 @@ def read_dwg_file(input_path: str, work_dir: str, source_crs: str = "EPSG:32647"
                         "coordinates": [ll],
                     }
                 )
+        elif etype == "INSERT":
+            bname = entity.dxf.name
+            if bname.upper() not in ("FRAME", "KOP", "PRAME A3", "SITE"):
+                ins = entity.dxf.insert
+                ll = to_latlon(float(ins.x), float(ins.y))
+                if ll:
+                    feat_counter += 1
+                    features.append(
+                        {
+                            "id": f"cad-{feat_counter}",
+                            "name": bname,
+                            "description": f"Block: {bname} | Layer: {layer}",
+                            "layer": layer,
+                            "type": "Point",
+                            "coordinates": [ll],
+                        }
+                    )
         elif etype == "LINE":
             s = entity.dxf.start
             e = entity.dxf.end
@@ -662,7 +1436,20 @@ def main() -> None:
         if cmd == "parse-kml":
             file_path = sys.argv[2]
             fetch_roads = "--fetch-roads" in sys.argv[3:]
-            result = parse_kml_file(file_path, fetch_roads=fetch_roads)
+            buffer_meters = 150.0
+            if "--buffer" in sys.argv:
+                idx = sys.argv.index("--buffer")
+                if idx + 1 < len(sys.argv):
+                    buffer_meters = float(sys.argv[idx + 1])
+            result = parse_kml_file(file_path, fetch_roads=fetch_roads, buffer_meters=buffer_meters)
+        elif cmd == "fetch-roads":
+            south, west, north, east = (
+                float(sys.argv[2]),
+                float(sys.argv[3]),
+                float(sys.argv[4]),
+                float(sys.argv[5]),
+            )
+            result = fetch_osm_roads_checked([south, west, north, east])
         elif cmd == "export-cad":
             payload_path = sys.argv[2]
             output_dir = sys.argv[3]

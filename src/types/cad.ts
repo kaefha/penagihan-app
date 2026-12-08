@@ -4,7 +4,20 @@ export interface KmlFeature {
   description: string;
   layer: string;
   type: "Point" | "LineString" | "Polygon";
+  color?: string | null;
+  iconUrl?: string | null;
   coordinates: [number, number][];
+}
+
+export interface KmlTreeNode {
+  id: string;
+  kind: "folder" | "feature";
+  name: string;
+  children?: KmlTreeNode[];
+  featureId?: string;
+  featureType?: "Point" | "LineString" | "Polygon";
+  color?: string | null;
+  iconUrl?: string | null;
 }
 
 export interface KmlLayerSummary {
@@ -22,6 +35,7 @@ export interface OsmRoad {
 export interface KmlParseResult {
   features: KmlFeature[];
   layers: KmlLayerSummary[];
+  tree?: KmlTreeNode[];
   bounds: [number, number, number, number] | null;
   roads: OsmRoad[];
   roadWarning?: string | null;
