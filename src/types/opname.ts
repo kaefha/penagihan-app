@@ -213,6 +213,7 @@ export interface LopProjectDetail {
   evidentPascaGridCols: number;
   evidentPascaGridRows: number;
   evidentPascaGroups: LopEvidentGroup[];
+  surveiLingkunganFiles: LopUploadedAsset[];
   otdrFiles: LopUploadedAsset[];
   kmlFiles: LopUploadedAsset[];
   mancoreFiles: LopUploadedAsset[];
@@ -262,4 +263,121 @@ export interface CustomDocToken {
 export interface TemplatesDatabase {
   templates: DocTemplateVersion[];
   customTokens: CustomDocToken[];
+}
+
+export type CanvasTextAlign = "left" | "center" | "right" | "both";
+
+export interface CanvasTextRun {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  fontFamily: string;
+  fontSizePt: number;
+  color?: string;
+  highlight?: string;
+}
+
+export interface CanvasImageItem {
+  dataUrl: string;
+  widthPx: number;
+  heightPx: number;
+  align?: "left" | "center" | "right";
+  isRule?: boolean;
+}
+
+export interface CanvasPageLayout {
+  widthPx: number;
+  heightPx: number;
+  marginTopPx: number;
+  marginRightPx: number;
+  marginBottomPx: number;
+  marginLeftPx: number;
+  headerOffsetPx: number;
+  defaultFontFamily: string;
+  defaultFontSizePt: number;
+  defaultLineHeight: number;
+}
+
+export interface CanvasTableBorders {
+  top: boolean;
+  bottom: boolean;
+  left: boolean;
+  right: boolean;
+  insideH: boolean;
+  insideV: boolean;
+}
+
+export interface CanvasParagraphItem {
+  paraIndex: number;
+  text: string;
+  runs: CanvasTextRun[];
+  align: CanvasTextAlign;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  fontSizePt: number;
+  fontFamily: string;
+  spaceBeforePt: number;
+  spaceAfterPt: number;
+  lineHeightRatio: number;
+  indentLeftPx: number;
+  indentFirstLinePx: number;
+  listMarker?: string;
+  hasImage: boolean;
+  imageItems: CanvasImageItem[];
+  hasHorizontalRule: boolean;
+  hasPageBreak: boolean;
+  editable: boolean;
+}
+
+export interface CanvasTableCell {
+  widthDxa: number;
+  gridSpan: number;
+  vMerge?: "restart" | "continue";
+  vAlign?: "top" | "middle" | "bottom";
+  shadingFill?: string;
+  paddingTopPx: number;
+  paddingRightPx: number;
+  paddingBottomPx: number;
+  paddingLeftPx: number;
+  paragraphs: CanvasParagraphItem[];
+}
+
+export interface CanvasTableRow {
+  minHeightPx?: number;
+  cells: CanvasTableCell[];
+}
+
+export type CanvasBlock =
+  | {
+      kind: "paragraph";
+      paragraph: CanvasParagraphItem;
+    }
+  | {
+      kind: "table";
+      colWidths: number[];
+      totalWidthPx: number;
+      borders: CanvasTableBorders;
+      hasBorders: boolean;
+      rows: CanvasTableRow[];
+    };
+
+export interface CanvasDocumentModel {
+  page: CanvasPageLayout;
+  headerItems: CanvasImageItem[];
+  headerImages: string[];
+  blocks: CanvasBlock[];
+  usedTokens: string[];
+}
+
+export interface CanvasParagraphPatch {
+  paraIndex: number;
+  text: string;
+  align?: CanvasTextAlign;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  fontSizePt?: number;
+  fontFamily?: string;
 }

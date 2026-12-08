@@ -140,6 +140,7 @@ function numberToIndoWords(n: number): string {
 }
 
 const BUILTIN_REF_TEMPLATE_PATHS: Partial<Record<BaDocType, string>> = {
+  "ba-survei": path.join(process.cwd(), "01 Referensi-Dokumen", "BA Survei.docx"),
   bact: path.join(process.cwd(), "01 Referensi-Dokumen", "LACT.docx"),
   baut: path.join(process.cwd(), "01 Referensi-Dokumen", "BAUT.docx"),
 };
@@ -213,9 +214,15 @@ function readImageDimensions(buf: Buffer, mimeType: string, name: string): {
   return null;
 }
 
-function scaleImageToEmu(width: number, height: number): { emuWidth: number; emuHeight: number } {
-  const maxW = 2650000;
-  const maxH = 2150000;
+const SURVEY_PHOTO_TARGET_WIDTH_EMU = 4114800; // 4.5 inci (11.43 cm)
+const SURVEY_PHOTO_MAX_HEIGHT_EMU = 7600000; // batas tinggi halaman A4 agar proporsi ekstrem tetap muat
+
+function scaleImageToEmu(
+  width: number,
+  height: number,
+  maxW = 2650000,
+  maxH = 2150000
+): { emuWidth: number; emuHeight: number } {
   const ratio = Math.min(maxW / width, maxH / height, 100);
   return {
     emuWidth: Math.max(400000, Math.round(width * ratio)),
@@ -223,15 +230,45 @@ function scaleImageToEmu(width: number, height: number): { emuWidth: number; emu
   };
 }
 
+function scaleImageToTargetWidth(
+  width: number,
+  height: number,
+  targetW = SURVEY_PHOTO_TARGET_WIDTH_EMU,
+  maxH = SURVEY_PHOTO_MAX_HEIGHT_EMU
+): { emuWidth: number; emuHeight: number } {
+  let ratio = targetW / width;
+  let emuW = Math.round(width * ratio);
+  let emuH = Math.round(height * ratio);
+  if (emuH > maxH) {
+    ratio = maxH / height;
+    emuW = Math.round(width * ratio);
+    emuH = Math.round(height * ratio);
+  }
+  return {
+    emuWidth: Math.max(400000, emuW),
+    emuHeight: Math.max(300000, emuH),
+  };
+}
+
 function paragraphXml(
   text: string,
-  opts?: { bold?: boolean; sizeHalfPt?: number; align?: "left" | "center" | "right"; spaceAfter?: number; spaceBefore?: number }
+  opts?: {
+    bold?: boolean;
+    sizeHalfPt?: number;
+    align?: "left" | "center" | "right";
+    spaceAfter?: number;
+    spaceBefore?: number;
+    fontFamily?: string;
+    pageBreakBefore?: boolean;
+  }
 ): string {
+  const pageBreak = opts?.pageBreakBefore ? "<w:pageBreakBefore/>" : "";
   const jc = opts?.align ? `<w:jc w:val="${opts.align}"/>` : "";
   const spacing = `<w:spacing w:before="${opts?.spaceBefore ?? 0}" w:after="${opts?.spaceAfter ?? 80}"/>`;
   const sz = opts?.sizeHalfPt ?? 20;
-  const rPr = `<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>${opts?.bold ? "<w:b/>" : ""}</w:rPr>`;
-  return `<w:p><w:pPr>${jc}${spacing}</w:pPr><w:r>${rPr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+  const font = opts?.fontFamily ?? "Arial";
+  const rPr = `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>${opts?.bold ? "<w:b/>" : ""}</w:rPr>`;
+  return `<w:p><w:pPr>${pageBreak}${spacing}${jc}</w:pPr><w:r>${rPr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
 }
 
 function makeTableCell(
@@ -251,6 +288,17 @@ function makeTableCell(
   return `<w:tc><w:tcPr><w:tcW w:w="${widthDxa}" w:type="dxa"/>${span}${borders}${shd}${margins}${vAlign}</w:tcPr>${contentXml}</w:tc>`;
 }
 
+function makeTableRow(
+  cellsXml: string,
+  opts?: { cantSplit?: boolean; tblHeader?: boolean }
+): string {
+  const trPrParts: string[] = [];
+  if (opts?.cantSplit) trPrParts.push("<w:cantSplit/>");
+  if (opts?.tblHeader) trPrParts.push("<w:tblHeader/>");
+  const trPr = trPrParts.length > 0 ? `<w:trPr>${trPrParts.join("")}</w:trPr>` : "";
+  return `<w:tr>${trPr}${cellsXml}</w:tr>`;
+}
+
 function makeTable(colWidths: number[], rowsXml: string[], borderless = false): string {
   const totalWidth = colWidths.reduce((a, b) => a + b, 0);
   const gridCols = colWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join("");
@@ -258,6 +306,550 @@ function makeTable(colWidths: number[], rowsXml: string[], borderless = false): 
     ? `<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>`
     : `<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/><w:left w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/><w:right w:val="single" w:sz="4" w:space="0" w:color="CCCCCC"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="E5E5E5"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="E5E5E5"/></w:tblBorders>`;
   return `<w:tbl><w:tblPr><w:tblW w:w="${totalWidth}" w:type="dxa"/>${tblBorders}</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rowsXml.join("")}</w:tbl>`;
+}
+
+async function loadSectionMedia(opts: {
+  lopId: string;
+  assets: LopUploadedAsset[];
+  fallbackBucket: string;
+  captionPrefix: string;
+  rIdState: { nextSeq: number };
+  maxW: number;
+  maxH: number;
+  scaleMode?: "contain" | "targetWidth";
+  includeCaption?: boolean;
+  maxImages?: number;
+}): Promise<{ photos: EmbeddedPhoto[]; nonImageNames: string[] }> {
+  const photos: EmbeddedPhoto[] = [];
+  const nonImageNames: string[] = [];
+  const limit = opts.maxImages ?? 24;
+
+  for (let i = 0; i < opts.assets.length; i += 1) {
+    const asset = opts.assets[i];
+    const bucket = extractBucketFromAssetUrl(asset.url, opts.fallbackBucket);
+    const resolvedPath = resolveSafeUploadFile(opts.lopId, bucket, asset.fileName);
+    if (!resolvedPath) continue;
+
+    try {
+      const buf = await fs.readFile(resolvedPath);
+      const dim = readImageDimensions(buf, asset.mimeType, asset.originalName);
+      if (!dim) {
+        nonImageNames.push(asset.originalName || asset.fileName);
+        continue;
+      }
+      if (photos.length >= limit) continue;
+      const scaled =
+        opts.scaleMode === "targetWidth"
+          ? scaleImageToTargetWidth(dim.width, dim.height, opts.maxW, opts.maxH)
+          : scaleImageToEmu(dim.width, dim.height, opts.maxW, opts.maxH);
+      const seq = opts.rIdState.nextSeq++;
+      const caption = opts.includeCaption
+        ? asset.caption && asset.caption.trim() && asset.caption.trim() !== asset.originalName
+          ? `${opts.captionPrefix} #${i + 1}: ${asset.caption.trim()}`
+          : `${opts.captionPrefix} #${i + 1}: ${asset.originalName}`
+        : "";
+
+      photos.push({
+        rId: `rIdSurveyImg${seq}`,
+        fileName: `media/survey_img_${seq}.${dim.ext === "png" ? "png" : "jpeg"}`,
+        caption,
+        ext: dim.ext,
+        mime: dim.mime,
+        data: buf,
+        emuWidth: scaled.emuWidth,
+        emuHeight: scaled.emuHeight,
+      });
+    } catch {
+      // Lewati berkas yang tidak ditemukan atau tidak terbaca
+    }
+  }
+
+  return { photos, nonImageNames };
+}
+
+function buildPhotoCellContentXml(
+  photo: EmbeddedPhoto,
+  docPrId: number,
+  fontFamily: string
+): string {
+  const hasCaption = Boolean(photo.caption && photo.caption.trim());
+  const drawingPara =
+    `<w:p><w:pPr><w:spacing w:before="60" w:after="${hasCaption ? 60 : 140}"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    `<wp:extent cx="${photo.emuWidth}" cy="${photo.emuHeight}"/>` +
+    `<wp:docPr id="${docPrId}" name="Survey Photo ${docPrId}"/>` +
+    `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+    `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+    `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(photo.fileName)}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="${photo.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${photo.emuWidth}" cy="${photo.emuHeight}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+
+  if (!hasCaption) return drawingPara;
+
+  return (
+    drawingPara +
+    paragraphXml(photo.caption, {
+      sizeHalfPt: 18,
+      align: "center",
+      spaceAfter: 80,
+      fontFamily,
+    })
+  );
+}
+
+function buildPhotoGridTableXml(opts: {
+  photos: EmbeddedPhoto[];
+  cols: 1 | 2;
+  totalWidthDxa: number;
+  fontFamily: string;
+  docPrState: { nextId: number };
+  borderless?: boolean;
+}): string {
+  const colWidth = Math.floor(opts.totalWidthDxa / opts.cols);
+  const colWidths = Array.from({ length: opts.cols }, () => colWidth);
+  const rows: string[] = [];
+
+  for (let i = 0; i < opts.photos.length; i += opts.cols) {
+    const cells: string[] = [];
+    for (let c = 0; c < opts.cols; c += 1) {
+      const photo = opts.photos[i + c];
+      if (!photo) {
+        cells.push(
+          makeTableCell(paragraphXml("", { spaceAfter: 20, fontFamily: opts.fontFamily }), colWidth, {
+            borderNone: opts.borderless,
+          })
+        );
+      } else {
+        const curDocPrId = opts.docPrState.nextId++;
+        cells.push(
+          makeTableCell(buildPhotoCellContentXml(photo, curDocPrId, opts.fontFamily), colWidth, {
+            vAlign: "center",
+            borderNone: opts.borderless,
+          })
+        );
+      }
+    }
+    rows.push(makeTableRow(cells.join(""), { cantSplit: true }));
+  }
+
+  return makeTable(colWidths, rows, opts.borderless);
+}
+
+function buildFileListTableXml(
+  fileNames: string[],
+  fontFamily: string,
+  totalWidthDxa = 9026
+): string {
+  const noWidth = 700;
+  const nameWidth = totalWidthDxa - noWidth;
+  const header = makeTableRow(
+    makeTableCell(
+      paragraphXml("No", { bold: true, sizeHalfPt: 18, align: "center", spaceAfter: 20, fontFamily }),
+      noWidth,
+      { shadingFill: "F3F4F6" }
+    ) +
+      makeTableCell(
+        paragraphXml("Nama Berkas Lampiran", { bold: true, sizeHalfPt: 18, spaceAfter: 20, fontFamily }),
+        nameWidth,
+        { shadingFill: "F3F4F6" }
+      ),
+    { cantSplit: true, tblHeader: true }
+  );
+
+  const bodyRows = fileNames.map((name, idx) =>
+    makeTableRow(
+      makeTableCell(
+        paragraphXml(String(idx + 1), { sizeHalfPt: 18, align: "center", spaceAfter: 20, fontFamily }),
+        noWidth
+      ) +
+        makeTableCell(paragraphXml(name, { sizeHalfPt: 18, spaceAfter: 20, fontFamily }), nameWidth),
+      { cantSplit: true }
+    )
+  );
+
+  return makeTable([noWidth, nameWidth], [header, ...bodyRows]);
+}
+
+function buildSurveyBoqTableXml(rows: LopBoqRow[], fontFamily: string): string {
+  const boqTotals = summarizeBoq(rows);
+  const widths = [550, 1450, 2876, 650, 750, 750, 2000];
+  const header = makeTableRow(
+    [
+      ["No", widths[0], "center"],
+      ["Designator", widths[1], "left"],
+      ["Uraian Pekerjaan", widths[2], "left"],
+      ["Sat", widths[3], "center"],
+      ["DRM", widths[4], "right"],
+      ["Aktual", widths[5], "right"],
+      ["Nilai Aktual", widths[6], "right"],
+    ]
+      .map(([label, w, align]) =>
+        makeTableCell(
+          paragraphXml(String(label), {
+            bold: true,
+            sizeHalfPt: 18,
+            align: align as "left" | "center" | "right",
+            spaceAfter: 20,
+            fontFamily,
+          }),
+          Number(w),
+          { shadingFill: "F3F4F6" }
+        )
+      )
+      .join(""),
+    { cantSplit: true, tblHeader: true }
+  );
+
+  const body = rows.map((row, idx) => {
+    const rowTotal = Math.round(
+      Number(row.aktual || 0) * (Number(row.hargaMaterial || 0) + Number(row.hargaJasa || 0))
+    );
+    return makeTableRow(
+      [
+        [String(idx + 1), widths[0], "center"],
+        [row.code, widths[1], "left"],
+        [row.uraian, widths[2], "left"],
+        [row.satuan, widths[3], "center"],
+        [String(row.drm ?? 0), widths[4], "right"],
+        [String(row.aktual ?? 0), widths[5], "right"],
+        [formatRupiah(rowTotal), widths[6], "right"],
+      ]
+        .map(([val, w, align]) =>
+          makeTableCell(
+            paragraphXml(String(val), {
+              sizeHalfPt: 18,
+              align: align as "left" | "center" | "right",
+              spaceAfter: 20,
+              fontFamily,
+            }),
+            Number(w)
+          )
+        )
+        .join(""),
+      { cantSplit: true }
+    );
+  });
+
+  const labelWidth = widths[0] + widths[1] + widths[2] + widths[3] + widths[4] + widths[5];
+  const summaryRows = [
+    ["Total Material", formatRupiah(boqTotals.material), "FAFAFA", 18],
+    ["Total Jasa", formatRupiah(boqTotals.jasa), "FAFAFA", 18],
+    ["TOTAL NILAI BOQ SURVEI", formatRupiah(boqTotals.total), "F3F4F6", 19],
+  ].map(([label, val, fill, sz]) =>
+    makeTableRow(
+      makeTableCell(
+        paragraphXml(String(label), {
+          bold: true,
+          sizeHalfPt: Number(sz),
+          align: "right",
+          spaceAfter: 20,
+          fontFamily,
+        }),
+        labelWidth,
+        { shadingFill: String(fill), gridSpan: 6 }
+      ) +
+        makeTableCell(
+          paragraphXml(String(val), {
+            bold: true,
+            sizeHalfPt: Number(sz),
+            align: "right",
+            spaceAfter: 20,
+            fontFamily,
+          }),
+          widths[6],
+          { shadingFill: String(fill) }
+        ),
+      { cantSplit: true }
+    )
+  );
+
+  return makeTable(widths, [header, ...body, ...summaryRows]);
+}
+
+async function appendSurveyAppendicesToDocxBuffer({
+  baseDocxBuf,
+  lopId,
+  detail,
+  includeBoq,
+  includeEvidence,
+}: {
+  baseDocxBuf: Buffer;
+  lopId: string;
+  detail: LopProjectDetail;
+  includeBoq: boolean;
+  includeEvidence: boolean;
+}): Promise<Buffer> {
+  const fontFamily = "Arial Narrow";
+  const rIdState = { nextSeq: 1 };
+  const docPrState = { nextId: 100001 };
+  const allPhotos: EmbeddedPhoto[] = [];
+  const sectionChunks: string[] = [];
+
+  const appendEvidenceSectionPage = async (opts: {
+    title: string;
+    subtitle: string;
+    assets: LopUploadedAsset[];
+    fallbackBucket: string;
+    captionPrefix: string;
+    cols: 1 | 2;
+    maxW: number;
+    maxH: number;
+  }) => {
+    if (opts.assets.length === 0) return;
+    const loaded = await loadSectionMedia({
+      lopId,
+      assets: opts.assets,
+      fallbackBucket: opts.fallbackBucket,
+      captionPrefix: opts.captionPrefix,
+      rIdState,
+      maxW: opts.maxW,
+      maxH: opts.maxH,
+      scaleMode: "targetWidth",
+      includeCaption: false,
+    });
+    if (loaded.photos.length === 0 && loaded.nonImageNames.length === 0) return;
+
+    sectionChunks.push(
+      paragraphXml(opts.title, {
+        bold: true,
+        sizeHalfPt: 26,
+        align: "center",
+        spaceAfter: 40,
+        fontFamily,
+        pageBreakBefore: true,
+      })
+    );
+    sectionChunks.push(
+      paragraphXml(opts.subtitle, {
+        sizeHalfPt: 19,
+        align: "center",
+        spaceAfter: 160,
+        fontFamily,
+      })
+    );
+
+    if (loaded.photos.length > 0) {
+      allPhotos.push(...loaded.photos);
+      sectionChunks.push(
+        buildPhotoGridTableXml({
+          photos: loaded.photos,
+          cols: opts.cols,
+          totalWidthDxa: 9026,
+          fontFamily,
+          docPrState,
+          borderless: true,
+        })
+      );
+    }
+
+    if (loaded.nonImageNames.length > 0) {
+      sectionChunks.push(
+        paragraphXml("Daftar Berkas Pendukung:", {
+          bold: true,
+          sizeHalfPt: 19,
+          spaceBefore: loaded.photos.length > 0 ? 140 : 0,
+          spaceAfter: 60,
+          fontFamily,
+        })
+      );
+      sectionChunks.push(buildFileListTableXml(loaded.nonImageNames, fontFamily));
+    }
+  };
+
+  // Halaman tersendiri 1: Evidence Lingkungan
+  if (includeEvidence) {
+    await appendEvidenceSectionPage({
+      title: "LAMPIRAN EVIDENCE LINGKUNGAN",
+      subtitle: "Dokumentasi Kondisi Lingkungan & Lapangan Hasil Survei",
+      assets: detail.surveiLingkunganFiles,
+      fallbackBucket: "survei-lingkungan",
+      captionPrefix: "Evidence Lingkungan",
+      cols: 1,
+      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
+      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
+    });
+  }
+
+  // Halaman tersendiri 2: BOQ Survei
+  if (includeBoq && (detail.boqRows.length > 0 || detail.boqAttachments.length > 0)) {
+    const boqMedia = await loadSectionMedia({
+      lopId,
+      assets: detail.boqAttachments,
+      fallbackBucket: "boq",
+      captionPrefix: "Lampiran BOQ",
+      rIdState,
+      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
+      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
+      scaleMode: "targetWidth",
+      includeCaption: false,
+    });
+
+    if (
+      detail.boqRows.length > 0 ||
+      boqMedia.photos.length > 0 ||
+      boqMedia.nonImageNames.length > 0
+    ) {
+      sectionChunks.push(
+        paragraphXml("LAMPIRAN BOQ SURVEI", {
+          bold: true,
+          sizeHalfPt: 26,
+          align: "center",
+          spaceAfter: 40,
+          fontFamily,
+          pageBreakBefore: true,
+        })
+      );
+      sectionChunks.push(
+        paragraphXml("Rincian Kebutuhan Material & Jasa Hasil Survei Lapangan", {
+          sizeHalfPt: 19,
+          align: "center",
+          spaceAfter: 160,
+          fontFamily,
+        })
+      );
+
+      if (detail.boqRows.length > 0) {
+        sectionChunks.push(buildSurveyBoqTableXml(detail.boqRows, fontFamily));
+      }
+
+      if (boqMedia.photos.length > 0) {
+        allPhotos.push(...boqMedia.photos);
+        sectionChunks.push(
+          paragraphXml("Lampiran Gambar BOQ Survei:", {
+            bold: true,
+            sizeHalfPt: 19,
+            spaceBefore: 160,
+            spaceAfter: 80,
+            fontFamily,
+          })
+        );
+        sectionChunks.push(
+          buildPhotoGridTableXml({
+            photos: boqMedia.photos,
+            cols: 1,
+            totalWidthDxa: 9026,
+            fontFamily,
+            docPrState,
+            borderless: true,
+          })
+        );
+      }
+
+      if (boqMedia.nonImageNames.length > 0) {
+        sectionChunks.push(
+          paragraphXml("Berkas Lampiran BOQ:", {
+            bold: true,
+            sizeHalfPt: 19,
+            spaceBefore: 140,
+            spaceAfter: 60,
+            fontFamily,
+          })
+        );
+        sectionChunks.push(buildFileListTableXml(boqMedia.nonImageNames, fontFamily));
+      }
+    }
+  }
+
+  // Halaman tersendiri 3: Evidence OTDR
+  if (includeEvidence) {
+    await appendEvidenceSectionPage({
+      title: "LAMPIRAN EVIDENCE OTDR",
+      subtitle: "Hasil Ukur / Trace OTDR Survei",
+      assets: detail.otdrFiles,
+      fallbackBucket: "otdr",
+      captionPrefix: "OTDR",
+      cols: 1,
+      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
+      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
+    });
+  }
+
+  // Halaman tersendiri 4: Evidence KML / Jalur FO
+  if (includeEvidence) {
+    await appendEvidenceSectionPage({
+      title: "LAMPIRAN EVIDENCE KML / JALUR FO",
+      subtitle: "Peta Jalur & Rute Kabel Fiber Optic Hasil Survei",
+      assets: detail.kmlFiles,
+      fallbackBucket: "kml",
+      captionPrefix: "KML / Jalur FO",
+      cols: 1,
+      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
+      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
+    });
+  }
+
+  if (sectionChunks.length === 0) {
+    return baseDocxBuf;
+  }
+
+  const zip = await JSZip.loadAsync(baseDocxBuf);
+  const docFile = zip.file("word/document.xml");
+  if (!docFile) return baseDocxBuf;
+
+  let docXml = await docFile.async("string");
+  docXml = docXml.replace(/<w:document\b([^>]*)>/, (full, attrs: string) => {
+    let updatedAttrs = attrs;
+    if (!updatedAttrs.includes("xmlns:r=")) {
+      updatedAttrs +=
+        ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    }
+    if (!updatedAttrs.includes("xmlns:wp=")) {
+      updatedAttrs +=
+        ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+    }
+    return `<w:document${updatedAttrs}>`;
+  });
+
+  const sectPrIdx = docXml.lastIndexOf("<w:sectPr");
+  const injectedXml = sectionChunks.join("\n");
+  if (sectPrIdx >= 0) {
+    docXml = docXml.slice(0, sectPrIdx) + injectedXml + docXml.slice(sectPrIdx);
+  } else {
+    docXml = docXml.replace("</w:body>", `${injectedXml}</w:body>`);
+  }
+  zip.file("word/document.xml", docXml);
+
+  if (allPhotos.length > 0) {
+    const relsFile = zip.file("word/_rels/document.xml.rels");
+    if (relsFile) {
+      const relsXml = await relsFile.async("string");
+      const newRels = allPhotos
+        .map(
+          (img) =>
+            `<Relationship Id="${img.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${img.fileName}"/>`
+        )
+        .join("");
+      zip.file(
+        "word/_rels/document.xml.rels",
+        relsXml.replace("</Relationships>", `${newRels}</Relationships>`)
+      );
+    }
+
+    const ctFile = zip.file("[Content_Types].xml");
+    if (ctFile) {
+      let ctXml = await ctFile.async("string");
+      const neededDefaults: Array<[string, string]> = [
+        ["png", "image/png"],
+        ["jpeg", "image/jpeg"],
+        ["jpg", "image/jpeg"],
+      ];
+      for (const [ext, contentType] of neededDefaults) {
+        if (!new RegExp(`<Default[^>]*Extension="${ext}"`, "i").test(ctXml)) {
+          ctXml = ctXml.replace(
+            "</Types>",
+            `<Default Extension="${ext}" ContentType="${contentType}"/></Types>`
+          );
+        }
+      }
+      zip.file("[Content_Types].xml", ctXml);
+    }
+
+    for (const img of allPhotos) {
+      zip.file(`word/${img.fileName}`, img.data);
+    }
+  }
+
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
 function extractBucketFromAssetUrl(url: string, fallbackBucket: string): string {
@@ -278,6 +870,55 @@ function summarizeBoq(rows: LopBoqRow[]): { material: number; jasa: number; tota
     jasa: Math.round(jasa),
     total: Math.round(material + jasa),
   };
+}
+
+function formatVolumeNumber(num: number): string {
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+}
+
+function summarizeSurveyRouteAndCable(rows: LopBoqRow[]): {
+  panjangAlur: string;
+  kebutuhanKabel: string;
+} {
+  const withVol = rows
+    .map((r) => ({
+      row: r,
+      qty: Number(r.drm || 0) > 0 ? Number(r.drm) : Number(r.aktual || 0),
+    }))
+    .filter((item) => item.qty > 0);
+
+  const isMeterUnit = (satuan: string) => /^(m|meter|mtr)$/i.test((satuan || "").trim());
+  const shortUnit = (satuan: string) =>
+    isMeterUnit(satuan) ? "m" : (satuan || "").trim() ? ` ${satuan.trim()}` : "";
+
+  const cableItems = withVol.filter(({ row }) =>
+    /ac-of|sc-of|dc-of|adss|kabel|cable|fiber|dropcore|scpt|ku-\d/i.test(
+      `${row.code} ${row.uraian}`
+    )
+  );
+  const meterRouteItems = withVol.filter(
+    ({ row }) =>
+      isMeterUnit(row.satuan) &&
+      /ac-of|sc-of|dc-of|adss|kabel|cable|fiber|hdpe|duct|subduct|galian|boring|alur|ku-\d|kt-/i.test(
+        `${row.code} ${row.uraian}`
+      )
+  );
+
+  const kebutuhanKabel =
+    cableItems.length > 0
+      ? cableItems
+          .map(({ row, qty }) => `${row.code} = ${formatVolumeNumber(qty)}${shortUnit(row.satuan)}`)
+          .join(", ")
+      : "-";
+
+  const alurSource = cableItems.filter(({ row }) => isMeterUnit(row.satuan)).length > 0
+    ? cableItems.filter(({ row }) => isMeterUnit(row.satuan))
+    : meterRouteItems;
+
+  const totalAlur = alurSource.reduce((acc, item) => acc + item.qty, 0);
+  const panjangAlur = totalAlur > 0 ? `${formatVolumeNumber(totalAlur)}m` : "-";
+
+  return { panjangAlur, kebutuhanKabel };
 }
 
 function tokenAppliesToDoc(token: CustomDocToken, docType: BaDocType): boolean {
@@ -311,6 +952,14 @@ function buildTokenMap({
 }): Record<string, string> {
   const nowDate = new Date();
   const boqTotals = summarizeBoq(detail.boqRows);
+  const surveyMetrics = summarizeSurveyRouteAndCable(detail.boqRows);
+  const rawOdpAwal = detail.opmConfig?.odpAwal?.trim() || "";
+  const catuanOrigin =
+    lop.sto?.trim() || (rawOdpAwal && rawOdpAwal !== "ODP-001" ? rawOdpAwal : "");
+  const ruteSurvei = catuanOrigin
+    ? `${catuanOrigin} to ${lop.name || "-"}`
+    : lop.name || "-";
+
   const values: Record<string, string> = {
     proyek: sp?.pekerjaan || "-",
     kontrak: kontrak?.noKhs || "-",
@@ -324,6 +973,8 @@ function buildTokenMap({
     regional: lop.region || "-",
     region: lop.region || "-",
     sto: lop.sto || "-",
+    titik_catuan: catuanOrigin || "-",
+    rute_survei: ruteSurvei,
     pelaksana: lop.pelaksana || "PT. TELKOM AKSES",
     subcon: lop.subcon || "-",
     id_ihld: lop.idIhld || "-",
@@ -335,6 +986,8 @@ function buildTokenMap({
     nilai_total: formatRupiah(boqTotals.total),
     nilai_sp: lop.nilaiSp && lop.nilaiSp > 0 ? formatRupiah(lop.nilaiSp) : "-",
     jumlah_baris_boq: String(detail.boqRows.length),
+    panjang_alur: surveyMetrics.panjangAlur,
+    kebutuhan_kabel: surveyMetrics.kebutuhanKabel,
     tanggal_hari_ini: formatDateIndo(),
     tanggal_ba_lap: formatDateIndo(),
     hari_bact_text: INDO_DAYS[nowDate.getDay()],
@@ -353,6 +1006,32 @@ function buildTokenMap({
     values[`nama_${slot.tokenKey}`] = p?.nama || "";
     values[`nik_${slot.tokenKey}`] = p?.nik || "";
     values[`jabatan_${slot.tokenKey}`] = p?.jabatan || "";
+  }
+
+  // Fallback otomatis slot penandatangan BA Survei (Waspang TIF & Site Manager) jika slot spesifik belum dibuat terpisah
+  if (values.nama_waspang_tif === undefined) {
+    const fallbackSlot =
+      db.penandatangans.find((s) => s.tokenKey === "waspang_ta") ??
+      db.penandatangans.find((s) => s.tokenKey === "tim_ut_tif") ??
+      db.penandatangans.find(
+        (s) => s.dipakaiDi.includes("BA Survei") && s.tokenKey !== "site_manager"
+      );
+    const ov = fallbackSlot ? lop.signers?.[fallbackSlot.id] : undefined;
+    const eid = fallbackSlot
+      ? ov === "__NONE__"
+        ? ""
+        : ov || fallbackSlot.defaultPersonelId || ""
+      : "";
+    const p = eid ? (personelMap.get(eid) ?? null) : null;
+    values.nama_waspang_tif = p?.nama || "";
+    values.nik_waspang_tif = p?.nik || "";
+    values.jabatan_waspang_tif = p?.jabatan || "";
+  }
+
+  if (!pm && values.nama_site_manager) {
+    values.nama_pm = values.nama_site_manager;
+    values.nik_pm = values.nik_site_manager || "";
+    values.jabatan_pm = values.jabatan_site_manager || "-";
   }
 
   for (const ct of customTokens) {
@@ -440,7 +1119,17 @@ export async function generateBaDocxBuffer({
     if (tplPath) {
       try {
         const tplBuf = await fs.readFile(tplPath);
-        return await renderDocxFromTemplateBuffer(tplBuf, tokenMap);
+        const rendered = await renderDocxFromTemplateBuffer(tplBuf, tokenMap);
+        if (docType === "ba-survei") {
+          return await appendSurveyAppendicesToDocxBuffer({
+            baseDocxBuf: rendered,
+            lopId: lop.id,
+            detail,
+            includeBoq: activeTpl.manifest?.includeBoq ?? true,
+            includeEvidence: activeTpl.manifest?.includeEvidence ?? true,
+          });
+        }
+        return rendered;
       } catch {
         // Fallback ke template referensi bawaan
       }
@@ -451,7 +1140,17 @@ export async function generateBaDocxBuffer({
   if (refTplPath) {
     try {
       const refBuf = await fs.readFile(refTplPath);
-      return await renderDocxFromTemplateBuffer(refBuf, tokenMap);
+      const rendered = await renderDocxFromTemplateBuffer(refBuf, tokenMap);
+      if (docType === "ba-survei") {
+        return await appendSurveyAppendicesToDocxBuffer({
+          baseDocxBuf: rendered,
+          lopId: lop.id,
+          detail,
+          includeBoq: true,
+          includeEvidence: true,
+        });
+      }
+      return rendered;
     } catch {
       // Fallback ke generator programatik
     }
@@ -469,7 +1168,15 @@ export async function generateBaDocxBuffer({
   };
 
   if (docType === "ba-survei") {
-    detail.kmlFiles.forEach((a, i) => collectAsset(a, "kml", `Peta KML #${i + 1}: ${a.originalName}`));
+    detail.surveiLingkunganFiles.forEach((a, i) =>
+      collectAsset(a, "survei-lingkungan", `Evidence Lingkungan #${i + 1}: ${a.originalName}`)
+    );
+    detail.otdrFiles.forEach((a, i) =>
+      collectAsset(a, "otdr", `Evidence OTDR #${i + 1}: ${a.originalName}`)
+    );
+    detail.kmlFiles.forEach((a, i) =>
+      collectAsset(a, "kml", `Evidence KML / Jalur FO #${i + 1}: ${a.originalName}`)
+    );
     detail.evidentPekerjaanTasks.forEach((task) => {
       task.photos.forEach((p, idx) =>
         collectAsset(p, "evident-pekerjaan", `${task.label} #${idx + 1}`)
@@ -508,7 +1215,10 @@ export async function generateBaDocxBuffer({
       const buf = await fs.readFile(resolvedPath);
       const dim = readImageDimensions(buf, item.asset.mimeType, item.asset.originalName);
       if (!dim) continue;
-      const scaled = scaleImageToEmu(dim.width, dim.height);
+      const scaled =
+        docType === "ba-survei"
+          ? scaleImageToTargetWidth(dim.width, dim.height)
+          : scaleImageToEmu(dim.width, dim.height);
       const num = embeddedPhotos.length + 1;
       embeddedPhotos.push({
         rId: `rIdImg${num}`,
@@ -729,22 +1439,74 @@ export async function generateBaDocxBuffer({
 
   // Lampiran Foto Tersemat
   if (embeddedPhotos.length > 0) {
-    chunks.push(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`);
-    chunks.push(paragraphXml("IV. LAMPIRAN EVIDENCE FOTO", { bold: true, sizeHalfPt: 22, spaceAfter: 120 }));
-    const photoRows: string[] = [];
-    let docPrId = 1;
-    for (let i = 0; i < embeddedPhotos.length; i += 2) {
-      const cells = [embeddedPhotos[i], embeddedPhotos[i + 1]].map((photo) => {
-        if (!photo) {
-          return makeTableCell(paragraphXml("", { spaceAfter: 20 }), 4819);
-        }
-        const curId = docPrId++;
-        const drawingXml = `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="60"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${photo.emuWidth}" cy="${photo.emuHeight}"/><wp:docPr id="${curId}" name="Photo ${curId}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${curId}" name="${escapeXml(photo.fileName)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${photo.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${photo.emuWidth}" cy="${photo.emuHeight}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>${paragraphXml(photo.caption, { sizeHalfPt: 17, align: "center", spaceAfter: 40 })}`;
-        return makeTableCell(drawingXml, 4819, { vAlign: "center" });
-      });
-      photoRows.push(`<w:tr>${cells.join("")}</w:tr>`);
+    if (docType === "ba-survei") {
+      const baGroups = [
+        {
+          title: "LAMPIRAN EVIDENCE LINGKUNGAN",
+          items: embeddedPhotos
+            .filter((p) => p.caption.startsWith("Evidence Lingkungan"))
+            .map((p) => ({ ...p, caption: "" })),
+        },
+        {
+          title: "LAMPIRAN EVIDENCE OTDR",
+          items: embeddedPhotos
+            .filter((p) => p.caption.startsWith("Evidence OTDR"))
+            .map((p) => ({ ...p, caption: "" })),
+        },
+        {
+          title: "LAMPIRAN EVIDENCE KML / JALUR FO",
+          items: embeddedPhotos
+            .filter((p) => p.caption.startsWith("Evidence KML"))
+            .map((p) => ({ ...p, caption: "" })),
+        },
+        {
+          title: "LAMPIRAN EVIDENCE LAINNYA",
+          items: embeddedPhotos
+            .filter(
+              (p) =>
+                !p.caption.startsWith("Evidence Lingkungan") &&
+                !p.caption.startsWith("Evidence OTDR") &&
+                !p.caption.startsWith("Evidence KML")
+            )
+            .map((p) => ({ ...p, caption: "" })),
+        },
+      ].filter((g) => g.items.length > 0);
+
+      const fallbackDocPr = { nextId: 1 };
+      for (const grp of baGroups) {
+        chunks.push(
+          paragraphXml(grp.title, {
+            bold: true,
+            sizeHalfPt: 22,
+            align: "center",
+            spaceAfter: 120,
+            pageBreakBefore: true,
+          })
+        );
+        chunks.push(
+          buildPhotoGridTableXml({
+            photos: grp.items,
+            cols: 1,
+            totalWidthDxa: 9638,
+            fontFamily: "Arial",
+            docPrState: fallbackDocPr,
+            borderless: true,
+          })
+        );
+      }
+    } else {
+      chunks.push(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`);
+      chunks.push(paragraphXml("IV. LAMPIRAN EVIDENCE FOTO", { bold: true, sizeHalfPt: 22, spaceAfter: 120 }));
+      chunks.push(
+        buildPhotoGridTableXml({
+          photos: embeddedPhotos,
+          cols: 2,
+          totalWidthDxa: 9638,
+          fontFamily: "Arial",
+          docPrState: { nextId: 1 },
+        })
+      );
     }
-    chunks.push(makeTable([4819, 4819], photoRows));
   }
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

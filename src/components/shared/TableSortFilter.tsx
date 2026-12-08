@@ -1,7 +1,17 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Search,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -25,12 +35,69 @@ export interface SortOption<K extends string> {
   label: string;
 }
 
+export interface TablePaginationProps {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+  pageSizeOptions?: readonly number[];
+  className?: string;
+}
+
+const DEFAULT_PAGE_SIZES = [10, 25, 50, 100] as const;
+
+export function usePagination<T>(rows: T[], initialPageSize = 10) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(initialPageSize);
+
+  const totalItems = rows.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+
+  const pagedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return rows.slice(start, start + pageSize);
+  }, [rows, safePage, pageSize]);
+
+  function handlePageChange(next: number) {
+    setPage(Math.min(Math.max(1, next), totalPages));
+  }
+
+  function handlePageSizeChange(nextSize: number) {
+    setPageSize(nextSize);
+    setPage(1);
+  }
+
+  const paginationProps: TablePaginationProps = {
+    page: safePage,
+    pageSize,
+    totalItems,
+    totalPages,
+    onPageChange: handlePageChange,
+    onPageSizeChange: handlePageSizeChange,
+  };
+
+  return {
+    page: safePage,
+    setPage: handlePageChange,
+    pageSize,
+    setPageSize: handlePageSizeChange,
+    totalItems,
+    totalPages,
+    pagedRows,
+    paginationProps,
+  };
+}
+
 export function useTableSortFilter<T, K extends string>(
   rows: T[],
   getSearchText: (row: T) => string,
-  getSortValue: (row: T, key: K) => string | number
+  getSortValue: (row: T, key: K) => string | number,
+  initialPageSize = 10
 ) {
-  const [search, setSearch] = useState("");
+  const [search, setSearchState] = useState("");
   const [sort, setSort] = useState<SortState<K>>({ key: null, dir: null });
 
   function toggleSort(key: K) {
@@ -61,6 +128,13 @@ export function useTableSortFilter<T, K extends string>(
     });
   }, [rows, search, sort, getSearchText, getSortValue]);
 
+  const pagination = usePagination(processed, initialPageSize);
+
+  function setSearch(val: string) {
+    setSearchState(val);
+    pagination.setPage(1);
+  }
+
   return {
     search,
     setSearch,
@@ -68,7 +142,157 @@ export function useTableSortFilter<T, K extends string>(
     setSort,
     toggleSort,
     rows: processed,
+    pagedRows: pagination.pagedRows,
+    page: pagination.page,
+    setPage: pagination.setPage,
+    pageSize: pagination.pageSize,
+    setPageSize: pagination.setPageSize,
+    totalPages: pagination.totalPages,
+    paginationProps: pagination.paginationProps,
   };
+}
+
+function buildPageNumbers(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 5) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const pages: Array<number | "ellipsis"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push("ellipsis");
+  for (let p = start; p <= end; p += 1) pages.push(p);
+  if (end < total - 1) pages.push("ellipsis");
+  pages.push(total);
+  return pages;
+}
+
+/**
+ * Bilah pagination seragam untuk seluruh tabel aplikasi (info rentang data, jumlah baris per halaman, dan navigasi halaman).
+ */
+export function TablePagination({
+  page,
+  pageSize,
+  totalItems,
+  totalPages,
+  onPageChange,
+  onPageSizeChange,
+  pageSizeOptions = DEFAULT_PAGE_SIZES,
+  className,
+}: TablePaginationProps) {
+  const startIdx = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endIdx = Math.min(page * pageSize, totalItems);
+  const pageNumbers = buildPageNumbers(page, totalPages);
+
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2 pt-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between",
+        className
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="tabular-nums">
+          {totalItems === 0
+            ? "Menampilkan 0 data"
+            : `Menampilkan ${startIdx}–${endIdx} dari ${totalItems} data`}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <span>Baris:</span>
+          <Select
+            value={String(pageSize)}
+            onValueChange={(val) => {
+              const parsed = Number(val || 10);
+              if (Number.isFinite(parsed) && parsed > 0) {
+                onPageSizeChange(parsed);
+              }
+            }}
+          >
+            <SelectTrigger size="sm" className="h-7 w-16 text-xs" aria-label="Baris per halaman">
+              <SelectValue>{pageSize}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {pageSizeOptions.map((opt) => (
+                <SelectItem key={opt} value={String(opt)}>
+                  {opt}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          disabled={page <= 1}
+          onClick={() => onPageChange(1)}
+          className="h-7 w-7"
+          aria-label="Halaman pertama"
+          title="Halaman pertama"
+        >
+          <ChevronsLeft className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          className="h-7 w-7"
+          aria-label="Halaman sebelumnya"
+          title="Sebelumnya"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </Button>
+
+        {pageNumbers.map((item, idx) =>
+          item === "ellipsis" ? (
+            <span key={`e-${idx}`} className="px-1.5 text-muted-foreground">
+              …
+            </span>
+          ) : (
+            <Button
+              key={item}
+              type="button"
+              variant={item === page ? "default" : "outline"}
+              size="sm"
+              onClick={() => onPageChange(item)}
+              className="h-7 min-w-7 px-2 text-xs tabular-nums"
+            >
+              {item}
+            </Button>
+          )
+        )}
+
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          className="h-7 w-7"
+          aria-label="Halaman berikutnya"
+          title="Berikutnya"
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(totalPages)}
+          className="h-7 w-7"
+          aria-label="Halaman terakhir"
+          title="Halaman terakhir"
+        >
+          <ChevronsRight className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /**

@@ -23,9 +23,11 @@ import { LopChecklistTab } from "./tabs/LopChecklistTab";
 import { LopDetailLocationTab } from "./tabs/LopDetailLocationTab";
 import { LopEvidentTab, LopEvidentUtTab } from "./tabs/LopEvidentTabs";
 import { LopOpmTab } from "./tabs/LopOpmTab";
+import { LopSurveiTab } from "./tabs/LopSurveiTab";
 
 const TAB_ITEMS = [
   { value: "detail-lokasi", label: "Detail Lokasi" },
+  { value: "survei", label: "Survei" },
   { value: "checklist", label: "Checklist" },
   { value: "evident", label: "Evidence" },
   { value: "opm", label: "OPM" },
@@ -121,6 +123,7 @@ function createClientDefaultDetail(lopId: string): LopProjectDetail {
     evidentPascaGridCols: 3,
     evidentPascaGridRows: 2,
     evidentPascaGroups: [],
+    surveiLingkunganFiles: [],
     otdrFiles: [],
     kmlFiles: [],
     mancoreFiles: [],
@@ -144,7 +147,7 @@ function createClientDefaultDetail(lopId: string): LopProjectDetail {
 }
 
 /**
- * Halaman detail 13-tab untuk satu LOP / Lokasi proyek.
+ * Halaman detail 14-tab untuk satu LOP / Lokasi proyek.
  */
 export function LopDetailView({ lopId }: { lopId: string }) {
   const { loading, data, reload, saveEntity } = useMasterData();
@@ -286,7 +289,7 @@ export function LopDetailView({ lopId }: { lopId: string }) {
         </Button>
       </div>
 
-      {/* 13 Tabs */}
+      {/* 14 Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <div className="overflow-x-auto pb-1">
           <TabsList className="h-auto w-max min-w-full justify-start gap-0.5 rounded-lg bg-muted/60 p-1">
@@ -312,6 +315,17 @@ export function LopDetailView({ lopId }: { lopId: string }) {
             detail={detail}
             savingLop={savingLop}
             onUpdateLop={handleUpdateLop}
+          />
+        </TabsContent>
+
+        <TabsContent value="survei">
+          <LopSurveiTab
+            lopId={lop.id}
+            lopName={lop.name}
+            designators={data.designators}
+            detail={detail}
+            onSaveDetailPatch={saveDetailPatch}
+            onSaveBoqRows={handleSaveBoqRows}
           />
         </TabsContent>
 

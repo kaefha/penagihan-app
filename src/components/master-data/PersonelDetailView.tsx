@@ -6,6 +6,7 @@ import { ArrowLeft, Briefcase, IdCard, Loader2, Pencil, Save, User } from "lucid
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -209,8 +210,8 @@ export function PersonelDetailView({ personelId }: { personelId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {slotTable.rows.length > 0 ? (
-                slotTable.rows.map((t) => (
+              {slotTable.pagedRows.length > 0 ? (
+                slotTable.pagedRows.map((t) => (
                   <TableRow key={t.id}>
                     <TableCell className="font-medium">{t.slot}</TableCell>
                     <TableCell>
@@ -242,6 +243,7 @@ export function PersonelDetailView({ personelId }: { personelId: string }) {
               )}
             </TableBody>
           </Table>
+          <TablePagination {...slotTable.paginationProps} />
         </div>
       </div>
 

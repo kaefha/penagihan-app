@@ -15,6 +15,7 @@ import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -521,8 +522,8 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {lopTable.rows.length > 0 ? (
-                    lopTable.rows.map((l) => (
+                  {lopTable.pagedRows.length > 0 ? (
+                    lopTable.pagedRows.map((l) => (
                       <TableRow key={l.id}>
                         <TableCell className="font-medium">{l.name}</TableCell>
                         <TableCell>{l.area || "-"}</TableCell>
@@ -562,6 +563,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...lopTable.paginationProps} />
           </div>
 
           <Dialog open={lopDialogOpen} onOpenChange={setLopDialogOpen}>
@@ -677,8 +679,8 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {desTable.rows.length > 0 ? (
-                    desTable.rows.map((d) => (
+                  {desTable.pagedRows.length > 0 ? (
+                    desTable.pagedRows.map((d) => (
                       <TableRow key={d.id}>
                         <TableCell className="font-medium">{d.code}</TableCell>
                         <TableCell>{d.jenis}</TableCell>
@@ -728,6 +730,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...desTable.paginationProps} />
           </div>
 
           <Dialog open={desDialogOpen} onOpenChange={setDesDialogOpen}>
@@ -853,8 +856,8 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {alatTable.rows.length > 0 ? (
-                    alatTable.rows.map((a) => (
+                  {alatTable.pagedRows.length > 0 ? (
+                    alatTable.pagedRows.map((a) => (
                       <TableRow key={a.id}>
                         <TableCell className="font-medium">{a.name}</TableCell>
                         <TableCell className="text-right">
@@ -890,6 +893,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...alatTable.paginationProps} />
           </div>
 
           <Dialog open={alatDialogOpen} onOpenChange={setAlatDialogOpen}>
@@ -966,8 +970,8 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mndTable.rows.length > 0 ? (
-                    mndTable.rows.map((m) => (
+                  {mndTable.pagedRows.length > 0 ? (
+                    mndTable.pagedRows.map((m) => (
                       <TableRow key={m.id}>
                         <TableCell className="font-medium">{m.name}</TableCell>
                         <TableCell>{m.noKtp || "-"}</TableCell>
@@ -999,6 +1003,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...mndTable.paginationProps} />
           </div>
 
           <Dialog open={mndDialogOpen} onOpenChange={setMndDialogOpen}>
@@ -1118,8 +1123,8 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mpTable.rows.length > 0 ? (
-                    mpTable.rows.map((mp) => (
+                  {mpTable.pagedRows.length > 0 ? (
+                    mpTable.pagedRows.map((mp) => (
                       <TableRow key={mp.id}>
                         <TableCell className="font-medium">{mp.mandorName}</TableCell>
                         <TableCell>
@@ -1168,6 +1173,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...mpTable.paginationProps} />
           </div>
 
           <Dialog open={mpDialogOpen} onOpenChange={setMpDialogOpen}>

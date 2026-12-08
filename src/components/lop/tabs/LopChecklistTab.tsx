@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Circle } from "lucide-react";
 import type { LopProjectDetail } from "@/types/opname";
+import { TablePagination, usePagination } from "@/components/shared/TableSortFilter";
 import { Card, CardContent } from "@/components/ui/card";
 
 interface ChecklistRowItem {
@@ -116,6 +117,7 @@ export function LopChecklistTab({
   ];
 
   const filledCategories = rows.filter((r) => r.filled).length;
+  const chkPage = usePagination(rows, 10);
 
   return (
     <div className="space-y-3">
@@ -145,7 +147,7 @@ export function LopChecklistTab({
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {rows.map((row) => (
+                {chkPage.pagedRows.map((row) => (
                   <tr
                     key={row.key}
                     onClick={() => onSelectTab(row.targetTab)}
@@ -171,6 +173,8 @@ export function LopChecklistTab({
           </div>
         </CardContent>
       </Card>
+
+      <TablePagination {...chkPage.paginationProps} />
 
       <p className="text-[11px] text-muted-foreground">
         Kolom Evidence/Pasca dihitung dari foto; OPM dari foto di dalam data ODP; sisanya dari file aset maupun baris data per tab. Angka menghitung yang tersimpan — belum tentu lengkap sesuai kebutuhan dokumen.

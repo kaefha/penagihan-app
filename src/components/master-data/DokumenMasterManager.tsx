@@ -10,6 +10,7 @@ import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -440,8 +441,8 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {ktrTable.rows.length > 0 ? (
-                  ktrTable.rows.map((k) => (
+                {ktrTable.pagedRows.length > 0 ? (
+                  ktrTable.pagedRows.map((k) => (
                     <TableRow key={k.id}>
                       <TableCell className="font-medium">{k.noKhs}</TableCell>
                       <TableCell>{k.judul}</TableCell>
@@ -471,6 +472,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 )}
               </TableBody>
             </Table>
+            <TablePagination {...ktrTable.paginationProps} />
           </div>
 
           <Dialog open={ktrDialogOpen} onOpenChange={setKtrDialogOpen}>
@@ -574,8 +576,8 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {spTable.rows.length > 0 ? (
-                  spTable.rows.map((sp) => (
+                {spTable.pagedRows.length > 0 ? (
+                  spTable.pagedRows.map((sp) => (
                     <TableRow key={sp.id}>
                       <TableCell className="font-medium">{sp.noSp}</TableCell>
                       <TableCell>{sp.pekerjaan}</TableCell>
@@ -606,6 +608,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 )}
               </TableBody>
             </Table>
+            <TablePagination {...spTable.paginationProps} />
           </div>
 
           <Dialog open={spDialogOpen} onOpenChange={setSpDialogOpen}>
@@ -731,8 +734,8 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {prsTable.rows.length > 0 ? (
-                  prsTable.rows.map((p) => (
+                {prsTable.pagedRows.length > 0 ? (
+                  prsTable.pagedRows.map((p) => (
                     <TableRow key={p.id}>
                       <TableCell className="font-medium">{p.nama}</TableCell>
                       <TableCell>{p.nik || "-"}</TableCell>
@@ -762,6 +765,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 )}
               </TableBody>
             </Table>
+            <TablePagination {...prsTable.paginationProps} />
           </div>
 
           <Dialog open={prsDialogOpen} onOpenChange={setPrsDialogOpen}>
@@ -866,8 +870,8 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {ttdTable.rows.length > 0 ? (
-                  ttdTable.rows.map((t) => (
+                {ttdTable.pagedRows.length > 0 ? (
+                  ttdTable.pagedRows.map((t) => (
                     <TableRow key={t.id}>
                       <TableCell className="font-medium">{t.slot}</TableCell>
                       <TableCell>
@@ -921,6 +925,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 )}
               </TableBody>
             </Table>
+            <TablePagination {...ttdTable.paginationProps} />
           </div>
 
           <Dialog open={ttdDialogOpen} onOpenChange={setTtdDialogOpen}>

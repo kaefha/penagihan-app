@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatRp } from "@/components/master-data/master-helpers";
+import { TablePagination, usePagination } from "@/components/shared/TableSortFilter";
 import {
   computeBoqTotals,
   downloadBoqTemplateCsv,
@@ -62,6 +63,7 @@ export function LopBoqTab({
   }, [designators, searchQuery]);
 
   const totals = useMemo(() => computeBoqTotals(draftRows), [draftRows]);
+  const boqPage = usePagination(draftRows, 10);
 
   function addDesignatorRow(designator: MasterDesignator) {
     const prices = resolveDesignatorPrices(designator);
@@ -77,6 +79,7 @@ export function LopBoqTab({
       aktual: 0,
     };
     setDraftRows((prev) => [...prev, newRow]);
+    boqPage.setPage(Math.max(1, Math.ceil((draftRows.length + 1) / boqPage.pageSize)));
     setDirty(true);
     setSearchQuery("");
     setShowSuggestions(false);
@@ -127,6 +130,7 @@ export function LopBoqTab({
         return;
       }
       setDraftRows(result.rows);
+      boqPage.setPage(1);
       setDirty(true);
       toast.success(
         `${result.rows.length} baris BoQ diimpor. Klik Simpan Perubahan untuk menyimpan.`
@@ -295,7 +299,7 @@ export function LopBoqTab({
                       </td>
                     </tr>
                   ) : (
-                    draftRows.map((row, index) => {
+                    boqPage.pagedRows.map((row, index) => {
                       const drm = Number(row.drm || 0);
                       const aktual = Number(row.aktual || 0);
                       const tambah = aktual > drm ? aktual - drm : 0;
@@ -304,7 +308,7 @@ export function LopBoqTab({
                       return (
                         <tr key={row.id} className="hover:bg-muted/20">
                           <td className="px-3 py-2 text-center text-muted-foreground tabular-nums">
-                            {index + 1}
+                            {(boqPage.page - 1) * boqPage.pageSize + index + 1}
                           </td>
                           <td className="px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap">
                             {row.code}
@@ -370,6 +374,8 @@ export function LopBoqTab({
             </div>
           </CardContent>
         </Card>
+
+        <TablePagination {...boqPage.paginationProps} />
       </div>
 
       {/* Lampiran BOQ (Lama) */}

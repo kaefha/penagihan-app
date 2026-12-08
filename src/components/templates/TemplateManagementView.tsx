@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   FileUp,
+  LayoutTemplate,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -27,6 +28,8 @@ import type {
 import { SYSTEM_TOKEN_GUIDE } from "@/lib/doc-tokens";
 import { useMasterData } from "@/components/master-data/use-master-data";
 import { DocxPreviewDialog } from "@/components/shared/DocxPreviewDialog";
+import { TablePagination, usePagination } from "@/components/shared/TableSortFilter";
+import { TemplateCanvasEditorDialog } from "@/components/templates/TemplateCanvasEditorDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -125,9 +128,14 @@ export function TemplateManagementView() {
   });
   const [savingManifest, setSavingManifest] = useState(false);
 
-  // Dialog Preview Dokumen
+  // Dialog Preview Dokumen & Editor Canvas
   const [previewTarget, setPreviewTarget] = useState<DocTemplateVersion | null>(null);
   const [previewLopId, setPreviewLopId] = useState("NONE");
+  const [canvasTarget, setCanvasTarget] = useState<DocTemplateVersion | null>(null);
+
+  // Dialog Konfirmasi Hapus Template
+  const [deleteTarget, setDeleteTarget] = useState<DocTemplateVersion | null>(null);
+  const [deletingTemplate, setDeletingTemplate] = useState(false);
 
   const loadTemplates = useCallback(async () => {
     setLoading(true);
@@ -166,6 +174,9 @@ export function TemplateManagementView() {
         return b.version - a.version;
       });
   }, [templates, docTypeFilter]);
+
+  const tplPage = usePagination(filteredTemplates, 10);
+  const tokPage = usePagination(customTokens, 10);
 
   async function handleUploadTemplate() {
     if (!selectedFile) {
@@ -220,16 +231,23 @@ export function TemplateManagementView() {
   }
 
   async function handleDeleteTemplate(tpl: DocTemplateVersion) {
+    setDeletingTemplate(true);
     try {
       const res = await fetch(
         `/api/templates?entity=template&id=${encodeURIComponent(tpl.id)}`,
         { method: "DELETE" }
       );
-      if (!res.ok) throw new Error("Gagal menghapus template.");
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok) throw new Error(json.error || "Gagal menghapus template.");
       toast.success(`Template ${tpl.originalName} (v${tpl.version}) dihapus.`);
+      setDeleteTarget(null);
+      if (previewTarget?.id === tpl.id) setPreviewTarget(null);
+      if (manifestTarget?.id === tpl.id) setManifestTarget(null);
       await loadTemplates();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal menghapus template.");
+    } finally {
+      setDeletingTemplate(false);
     }
   }
 
@@ -459,7 +477,10 @@ export function TemplateManagementView() {
 
           <Tabs
             value={docTypeFilter}
-            onValueChange={(v) => setDocTypeFilter((v as "ALL" | TemplateDocType) || "ALL")}
+            onValueChange={(v) => {
+              setDocTypeFilter((v as "ALL" | TemplateDocType) || "ALL");
+              tplPage.setPage(1);
+            }}
           >
             <TabsList className="h-auto bg-muted/60 p-1">
               <TabsTrigger value="ALL" className="px-3 py-1 text-xs">
@@ -483,7 +504,7 @@ export function TemplateManagementView() {
               <TableHead>Token Terdeteksi</TableHead>
               <TableHead className="w-28">Status</TableHead>
               <TableHead className="w-32">Diunggah</TableHead>
-              <TableHead className="w-16 text-right">Aksi</TableHead>
+              <TableHead className="w-28 text-right">Aksi</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -494,7 +515,7 @@ export function TemplateManagementView() {
                 </TableCell>
               </TableRow>
             ) : (
-              filteredTemplates.map((tpl) => {
+              tplPage.pagedRows.map((tpl) => {
                 const tokenSummary =
                   tpl.tokens.length > 0 ? tpl.tokens.join(", ") : "—";
 
@@ -526,58 +547,87 @@ export function TemplateManagementView() {
                       {formatShortDateIndo(tpl.uploadedAt)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Aksi template ${tpl.originalName}`}
-                            />
-                          }
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setCanvasTarget(tpl)}
+                          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                          aria-label={`Edit di canvas ${tpl.originalName}`}
+                          title="Edit & atur di canvas"
                         >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
-                          <DropdownMenuItem
-                            onClick={() => openTemplatePreview(tpl, "NONE")}
-                          >
-                            <Eye />
-                            <span>Preview Dokumen</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
+                          <LayoutTemplate className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeleteTarget(tpl)}
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          aria-label={`Hapus template ${tpl.originalName}`}
+                          title="Hapus template"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
                             render={
-                              <a href={`/api/templates/file?id=${encodeURIComponent(tpl.id)}`} />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7"
+                                aria-label={`Aksi template ${tpl.originalName}`}
+                              />
                             }
                           >
-                            <Download />
-                            <span>Unduh Template</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => openManifestDialog(tpl)}>
-                            <Settings2 />
-                            <span>Atur Manifest</span>
-                          </DropdownMenuItem>
-                          {!tpl.active && (
-                            <>
-                              <DropdownMenuSeparator />
+                            <MoreHorizontal className="h-4 w-4" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem
+                              onClick={() => setCanvasTarget(tpl)}
+                            >
+                              <LayoutTemplate />
+                              <span>Edit di Canvas</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => openTemplatePreview(tpl, "NONE")}
+                            >
+                              <Eye />
+                              <span>Preview Dokumen</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              render={
+                                <a href={`/api/templates/file?id=${encodeURIComponent(tpl.id)}`} />
+                              }
+                            >
+                              <Download />
+                              <span>Unduh Template</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openManifestDialog(tpl)}>
+                              <Settings2 />
+                              <span>Atur Manifest</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            {!tpl.active && (
                               <DropdownMenuItem
                                 onClick={() => void handleActivateTemplate(tpl.id)}
                               >
                                 <CheckCircle2 />
                                 <span>Aktifkan Versi Ini</span>
                               </DropdownMenuItem>
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => void handleDeleteTemplate(tpl)}
-                              >
-                                <Trash2 />
-                                <span>Hapus</span>
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                            )}
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={() => setDeleteTarget(tpl)}
+                            >
+                              <Trash2 />
+                              <span>Hapus Template</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -585,6 +635,8 @@ export function TemplateManagementView() {
             )}
           </TableBody>
         </Table>
+
+        <TablePagination {...tplPage.paginationProps} />
       </section>
 
       {/* Section 3: Token Kustom (tabel langsung tanpa double Card + wrapper border) */}
@@ -614,7 +666,7 @@ export function TemplateManagementView() {
                 </TableCell>
               </TableRow>
             ) : (
-              customTokens.map((tok) => (
+              tokPage.pagedRows.map((tok) => (
                 <TableRow key={tok.id}>
                   <TableCell className="font-mono text-xs font-medium">
                     {`{{${tok.tokenKey}}}`}
@@ -661,6 +713,8 @@ export function TemplateManagementView() {
             )}
           </TableBody>
         </Table>
+
+        <TablePagination {...tokPage.paginationProps} />
 
         <div className="space-y-3 rounded-xl border bg-card p-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -936,34 +990,117 @@ export function TemplateManagementView() {
         }
         headerExtra={
           previewTarget && (
-            <Select
-              value={previewLopId}
-              onValueChange={(v) => {
-                const next = String(v || "NONE");
-                openTemplatePreview(previewTarget, next);
-              }}
-            >
-              <SelectTrigger className="h-8 w-52 text-xs" aria-label="Simulasi data LOP">
-                <SelectValue>
-                  {previewLopId === "NONE"
-                    ? "Mode: Template Asli ({{token}})"
-                    : `LOP: ${
-                        masterData.lops.find((l) => l.id === previewLopId)?.name ?? previewLopId
-                      }`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NONE">Mode: Template Asli ({"{{token}}"})</SelectItem>
-                {masterData.lops.map((l) => (
-                  <SelectItem key={l.id} value={l.id}>
-                    {l.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const current = previewTarget;
+                  setPreviewTarget(null);
+                  setCanvasTarget(current);
+                }}
+                className="h-8 text-xs"
+              >
+                <LayoutTemplate className="mr-1.5 h-3.5 w-3.5" />
+                Edit di Canvas
+              </Button>
+              <Select
+                value={previewLopId}
+                onValueChange={(v) => {
+                  const next = String(v || "NONE");
+                  openTemplatePreview(previewTarget, next);
+                }}
+              >
+                <SelectTrigger className="h-8 w-52 text-xs" aria-label="Simulasi data LOP">
+                  <SelectValue>
+                    {previewLopId === "NONE"
+                      ? "Mode: Template Asli ({{token}})"
+                      : `LOP: ${
+                          masterData.lops.find((l) => l.id === previewLopId)?.name ?? previewLopId
+                        }`}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">Mode: Template Asli ({"{{token}}"})</SelectItem>
+                  {masterData.lops.map((l) => (
+                    <SelectItem key={l.id} value={l.id}>
+                      {l.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )
         }
       />
+
+      {/* Editor Canvas Template (.docx) */}
+      <TemplateCanvasEditorDialog
+        key={canvasTarget?.id ?? "closed"}
+        template={canvasTarget}
+        lops={masterData.lops}
+        penandatangans={masterData.penandatangans}
+        customTokens={customTokens}
+        onOpenChange={(open) => !open && setCanvasTarget(null)}
+        onSaved={async (savedTpl) => {
+          setCanvasTarget(savedTpl);
+          await loadTemplates();
+        }}
+        onOpenWordPreview={(tpl, lopId) => {
+          setCanvasTarget(null);
+          openTemplatePreview(tpl, lopId);
+        }}
+      />
+
+      {/* Dialog Konfirmasi Hapus Template */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deletingTemplate) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus Template</DialogTitle>
+            <DialogDescription>
+              {deleteTarget
+                ? `Hapus template ${DOC_TYPE_LABELS[deleteTarget.docType]} versi v${deleteTarget.version} (${deleteTarget.originalName})? File .docx ini akan dihapus permanen.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {deleteTarget?.active && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              {templates.some(
+                (t) => t.docType === deleteTarget.docType && t.id !== deleteTarget.id
+              )
+                ? "Versi ini sedang aktif. Setelah dihapus, versi terbaru lainnya akan otomatis diaktifkan."
+                : "Versi ini sedang aktif dan merupakan satu-satunya versi. Setelah dihapus, ekspor dokumen akan kembali memakai template bawaan sistem."}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingTemplate}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingTemplate || !deleteTarget}
+              onClick={() => deleteTarget && void handleDeleteTemplate(deleteTarget)}
+            >
+              {deletingTemplate && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              Hapus Template
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -7,6 +7,7 @@ const DETAIL_DIR = path.join(process.cwd(), "data", "lop-details");
 export const LOP_UPLOAD_ROOT = path.resolve(process.cwd(), "data", "uploads", "lop");
 
 export const ALLOWED_UPLOAD_BUCKETS = new Set([
+  "survei-lingkungan",
   "evident-pekerjaan",
   "evident-pasca",
   "opm",
@@ -48,6 +49,7 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
     evidentPascaGridCols: 3,
     evidentPascaGridRows: 2,
     evidentPascaGroups: [],
+    surveiLingkunganFiles: [],
     otdrFiles: [],
     kmlFiles: [],
     mancoreFiles: [],
@@ -109,6 +111,9 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
       evidentPascaGridCols: Number(parsed.evidentPascaGridCols) || 3,
       evidentPascaGridRows: Number(parsed.evidentPascaGridRows) || 2,
       evidentPascaGroups: pascaGroups,
+      surveiLingkunganFiles: Array.isArray(parsed.surveiLingkunganFiles)
+        ? parsed.surveiLingkunganFiles
+        : [],
       otdrFiles: Array.isArray(parsed.otdrFiles) ? parsed.otdrFiles : [],
       kmlFiles: Array.isArray(parsed.kmlFiles) ? parsed.kmlFiles : [],
       mancoreFiles: Array.isArray(parsed.mancoreFiles) ? parsed.mancoreFiles : [],

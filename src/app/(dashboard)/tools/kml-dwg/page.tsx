@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { KmlLayerTree } from "@/components/tools/KmlLayerTree";
@@ -1518,8 +1519,8 @@ export default function KmlDwgToolsPage() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {dwgLayersTable.rows.length > 0 ? (
-                            dwgLayersTable.rows.map((l) => (
+                          {dwgLayersTable.pagedRows.length > 0 ? (
+                            dwgLayersTable.pagedRows.map((l) => (
                               <TableRow key={l.name}>
                                 <TableCell className="font-medium">{l.name}</TableCell>
                                 <TableCell className="text-right">{l.color}</TableCell>
@@ -1536,6 +1537,7 @@ export default function KmlDwgToolsPage() {
                         </TableBody>
                       </Table>
                     </div>
+                    <TablePagination {...dwgLayersTable.paginationProps} />
                   </CardContent>
                 </Card>
 
@@ -1576,8 +1578,8 @@ export default function KmlDwgToolsPage() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {dwgTextsTable.rows.length > 0 ? (
-                            dwgTextsTable.rows.map((t, idx) => (
+                          {dwgTextsTable.pagedRows.length > 0 ? (
+                            dwgTextsTable.pagedRows.map((t, idx) => (
                               <TableRow key={`${t.layer}-${idx}`}>
                                 <TableCell className="text-muted-foreground">{t.layer}</TableCell>
                                 <TableCell>{t.text}</TableCell>
@@ -1593,6 +1595,7 @@ export default function KmlDwgToolsPage() {
                         </TableBody>
                       </Table>
                     </div>
+                    <TablePagination {...dwgTextsTable.paginationProps} />
                   </CardContent>
                 </Card>
               </div>

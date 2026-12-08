@@ -8,6 +8,7 @@ import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -230,8 +231,8 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {spTable.rows.length > 0 ? (
-                spTable.rows.map((sp) => (
+              {spTable.pagedRows.length > 0 ? (
+                spTable.pagedRows.map((sp) => (
                   <TableRow key={sp.id}>
                     <TableCell className="font-medium">{sp.noSp}</TableCell>
                     <TableCell>{sp.pekerjaan}</TableCell>
@@ -260,6 +261,7 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
               )}
             </TableBody>
           </Table>
+          <TablePagination {...spTable.paginationProps} />
         </div>
       </div>
 

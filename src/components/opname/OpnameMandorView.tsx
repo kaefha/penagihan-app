@@ -7,6 +7,7 @@ import type { AppDatabase, KasbonEntry } from "@/types/opname";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -750,8 +751,8 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {statusTable.rows.length > 0 ? (
-                    statusTable.rows.map((row) => {
+                  {statusTable.pagedRows.length > 0 ? (
+                    statusTable.pagedRows.map((row) => {
                       const hdpeVal = hdpeEdits[row.key] ?? { desain: "0", aktual: "0" };
                       return (
                         <TableRow key={row.key}>
@@ -858,6 +859,7 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...statusTable.paginationProps} />
             </div>
           </div>
         </div>
@@ -982,8 +984,8 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {progressTable.rows.length > 0 ? (
-                    progressTable.rows.map((row) => {
+                  {progressTable.pagedRows.length > 0 ? (
+                    progressTable.pagedRows.map((row) => {
                       const p = row.raw;
                       return (
                         <TableRow key={p.id}>
@@ -1028,6 +1030,7 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...progressTable.paginationProps} />
           </div>
 
           <Dialog open={progDialogOpen} onOpenChange={setProgDialogOpen}>
@@ -1285,8 +1288,8 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {kasbonTable.rows.length > 0 ? (
-                    kasbonTable.rows.map((row) => {
+                  {kasbonTable.pagedRows.length > 0 ? (
+                    kasbonTable.pagedRows.map((row) => {
                       const k = row.raw;
                       return (
                         <TableRow key={k.id}>
@@ -1327,6 +1330,7 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                   )}
                 </TableBody>
               </Table>
+              <TablePagination {...kasbonTable.paginationProps} />
           </div>
 
           <Dialog open={ksbDialogOpen} onOpenChange={setKsbDialogOpen}>

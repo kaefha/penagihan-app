@@ -258,7 +258,9 @@ export async function DELETE(request: Request) {
     }
     db.templates = db.templates.filter((t) => t.id !== id);
     if (target.active) {
-      const replacement = db.templates.find((t) => t.docType === target.docType);
+      const replacement = db.templates
+        .filter((t) => t.docType === target.docType)
+        .sort((a, b) => b.version - a.version)[0];
       if (replacement) replacement.active = true;
     }
     await writeTemplatesDb(db);

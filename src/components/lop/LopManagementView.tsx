@@ -10,6 +10,7 @@ import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -308,8 +309,8 @@ export function LopManagementView() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {table.rows.length > 0 ? (
-              table.rows.map((row) => {
+            {table.pagedRows.length > 0 ? (
+              table.pagedRows.map((row) => {
                 const readinessLabel =
                   row.docReadyCount === 4
                     ? "Siap"
@@ -443,6 +444,7 @@ export function LopManagementView() {
             )}
           </TableBody>
         </Table>
+        <TablePagination {...table.paginationProps} />
       </div>
 
       <LopFormDialog

@@ -19,6 +19,7 @@ import { DocxPreviewDialog } from "@/components/shared/DocxPreviewDialog";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -242,8 +243,8 @@ export function DokumenManagementView() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {table.rows.length > 0 ? (
-              table.rows.map((row) => {
+            {table.pagedRows.length > 0 ? (
+              table.pagedRows.map((row) => {
                 const isExporting = exportingRowId === row.id;
 
                 return (
@@ -362,6 +363,7 @@ export function DokumenManagementView() {
             )}
           </TableBody>
         </Table>
+        <TablePagination {...table.paginationProps} />
       </div>
 
       <DocxPreviewDialog

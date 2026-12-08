@@ -18,6 +18,7 @@ import type { AppDatabase } from "@/types/opname";
 import {
   SortableTableHead,
   TableFilterBar,
+  TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
@@ -401,8 +402,8 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {priceTable.rows.length > 0 ? (
-                  priceTable.rows.map((mp) => (
+                {priceTable.pagedRows.length > 0 ? (
+                  priceTable.pagedRows.map((mp) => (
                     <TableRow key={mp.id}>
                       <TableCell className="font-medium">
                         <Badge variant="outline">{mp.desCode}</Badge>
@@ -468,6 +469,7 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
                 )}
               </TableBody>
             </Table>
+            <TablePagination {...priceTable.paginationProps} />
           </div>
         </TabsContent>
 
@@ -539,8 +541,8 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {lopSummaryTable.rows.length > 0 ? (
-                  lopSummaryTable.rows.map((row) => (
+                {lopSummaryTable.pagedRows.length > 0 ? (
+                  lopSummaryTable.pagedRows.map((row) => (
                     <TableRow key={row.lopId}>
                       <TableCell className="font-medium">{row.lopName}</TableCell>
                       <TableCell>{row.lopArea}</TableCell>
@@ -561,6 +563,7 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
                 )}
               </TableBody>
             </Table>
+            <TablePagination {...lopSummaryTable.paginationProps} />
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
