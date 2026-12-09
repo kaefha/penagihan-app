@@ -1,7 +1,7 @@
 export interface SystemTokenGuideItem {
   token: string;
   description: string;
-  category: "Proyek & Kontrak" | "Lokasi (LOP)" | "BOQ & Nilai" | "Tanggal & PM";
+  category: "Proyek & Kontrak" | "Lokasi (LOP)" | "BOQ & Nilai" | "Tanggal & PM" | "Perizinan PU";
 }
 
 export const SYSTEM_TOKEN_GUIDE: SystemTokenGuideItem[] = [
@@ -18,7 +18,7 @@ export const SYSTEM_TOKEN_GUIDE: SystemTokenGuideItem[] = [
   { token: "region", description: "Alias Regional", category: "Lokasi (LOP)" },
   { token: "sto", description: "Kode STO", category: "Lokasi (LOP)" },
   { token: "pelaksana", description: "Nama pelaksana proyek (mis. PT. TELKOM AKSES)", category: "Lokasi (LOP)" },
-  { token: "subcon", description: "Nama Subcon pelaksana", category: "Lokasi (LOP)" },
+  { token: "mandor", description: "Nama Mandor pelaksana", category: "Lokasi (LOP)" },
   { token: "id_ihld", description: "ID IHLD", category: "Lokasi (LOP)" },
   { token: "zrmm", description: "Kode/Nama ZRMM", category: "Lokasi (LOP)" },
   { token: "pid", description: "Kode PID", category: "Lokasi (LOP)" },
@@ -41,4 +41,37 @@ export const SYSTEM_TOKEN_GUIDE: SystemTokenGuideItem[] = [
   { token: "nama_pm", description: "Nama Project Manager LOP", category: "Tanggal & PM" },
   { token: "nik_pm", description: "NIK Project Manager LOP", category: "Tanggal & PM" },
   { token: "jabatan_pm", description: "Jabatan Project Manager LOP", category: "Tanggal & PM" },
+  { token: "nomor_surat", description: "Nomor surat permohonan Perizinan PU", category: "Perizinan PU" },
+  { token: "kepada_instansi", description: "Instansi tujuan (Kepada Yth)", category: "Perizinan PU" },
+  { token: "kepada_cq", description: "Unit/Kepala C.q. tujuan surat", category: "Perizinan PU" },
+  { token: "kepada_alamat", description: "Alamat instansi tujuan surat", category: "Perizinan PU" },
+  { token: "perihal_surat", description: "Perihal surat permohonan", category: "Perizinan PU" },
+  { token: "nama_pemohon", description: "Nama pemohon / penandatangan utama & pemberi tugas", category: "Perizinan PU" },
+  { token: "jabatan_pemohon", description: "Jabatan pemohon / penandatangan utama", category: "Perizinan PU" },
+  { token: "perusahaan_pemohon", description: "Nama perusahaan pemohon", category: "Perizinan PU" },
+  { token: "alamat_pemohon", description: "Alamat kantor regional pemohon", category: "Perizinan PU" },
+  { token: "alamat_pemohon_pusat", description: "Alamat kantor pusat (Surat Pernyataan Sewa)", category: "Perizinan PU" },
+  { token: "status_jalan_perizinan", description: "Status/tingkat jalan perizinan (mis. Kabupaten / Provinsi / Nasional)", category: "Perizinan PU" },
+  { token: "ruas_jalan_perizinan", description: "Detail ruas jalan & panjang perizinan", category: "Perizinan PU" },
+  { token: "lokasi_singkat_perizinan", description: "Lokasi singkat pembangunan perizinan", category: "Perizinan PU" },
+  { token: "diameter_hdpe", description: "Diameter pipa HDPE (mis. 0,04 m)", category: "Perizinan PU" },
+  { token: "luas_pembangunan", description: "Luas area pembangunan (mis. 312,08 m2)", category: "Perizinan PU" },
+  { token: "nama_perusahaan_teknis", description: "Nama perusahaan pada Formulir Data Teknis", category: "Perizinan PU" },
+  { token: "npwp_perusahaan", description: "NPWP perusahaan pada Formulir Data Teknis", category: "Perizinan PU" },
+  { token: "nib_perusahaan", description: "NIB perusahaan pada Formulir Data Teknis", category: "Perizinan PU" },
+  { token: "penanggung_jawab_teknis", description: "Penanggung jawab pada Formulir Data Teknis", category: "Perizinan PU" },
+  { token: "provinsi_perizinan", description: "Provinsi lokasi pekerjaan", category: "Perizinan PU" },
+  { token: "kabupaten_perizinan", description: "Kota/Kabupaten lokasi pekerjaan", category: "Perizinan PU" },
+  { token: "kecamatan_perizinan", description: "Kecamatan lokasi pekerjaan", category: "Perizinan PU" },
+  { token: "desa_perizinan", description: "Desa/Kelurahan lokasi pekerjaan", category: "Perizinan PU" },
+  { token: "panjang_pekerjaan", description: "Panjang lokasi pekerjaan / kabel", category: "Perizinan PU" },
+  { token: "koordinat_awal", description: "Titik koordinat awal pekerjaan", category: "Perizinan PU" },
+  { token: "koordinat_akhir", description: "Titik koordinat akhir pekerjaan", category: "Perizinan PU" },
+  { token: "jenis_pekerjaan_teknis", description: "Jenis pekerjaan pada Formulir Data Teknis", category: "Perizinan PU" },
+  { token: "label_kabel_teknis", description: "Label kabel pada Formulir Data Teknis", category: "Perizinan PU" },
+  { token: "nama_penerima_tugas", description: "Nama penerima tugas & TTD Surat Tugas", category: "Perizinan PU" },
+  { token: "jabatan_penerima_tugas", description: "Jabatan penerima tugas (Surat Tugas)", category: "Perizinan PU" },
+  { token: "perusahaan_penerima_tugas", description: "Perusahaan penerima tugas (Surat Tugas)", category: "Perizinan PU" },
+  { token: "alamat_penerima_tugas", description: "Alamat penerima tugas (Surat Tugas)", category: "Perizinan PU" },
+  { token: "jabatan_ttd_penerima_tugas", description: "Jabatan pada blok tanda tangan penerima tugas", category: "Perizinan PU" },
 ];

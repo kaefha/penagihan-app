@@ -26,9 +26,11 @@ import type {
   TemplateManifestConfig,
 } from "@/types/opname";
 import { SYSTEM_TOKEN_GUIDE } from "@/lib/doc-tokens";
+import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
 import { useMasterData } from "@/components/master-data/use-master-data";
 import { DocxPreviewDialog } from "@/components/shared/DocxPreviewDialog";
 import { TablePagination, usePagination } from "@/components/shared/TableSortFilter";
+import { SurveyEvidenceSettingsPanel } from "@/components/templates/SurveyEvidenceSettingsPanel";
 import { TemplateCanvasEditorDialog } from "@/components/templates/TemplateCanvasEditorDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -71,6 +73,8 @@ const DOC_TYPE_LABELS: Record<TemplateDocType, string> = {
   "ba-survei": "BA Survei",
   bact: "LACT / BACT",
   baut: "BAUT",
+  "perizinan-pu": "Perizinan PU",
+  "perizinan-desa": "Perizinan Desa",
 };
 
 const SCOPE_LABELS: Record<CustomTokenScope, string> = {
@@ -137,15 +141,19 @@ export function TemplateManagementView() {
   const [deleteTarget, setDeleteTarget] = useState<DocTemplateVersion | null>(null);
   const [deletingTemplate, setDeletingTemplate] = useState(false);
 
+  const fetchTemplatesData = useCallback(async () => {
+    const res = await fetch("/api/templates", { cache: "no-store" });
+    if (!res.ok) throw new Error("Gagal memuat daftar template.");
+    return (await res.json()) as {
+      templates?: DocTemplateVersion[];
+      customTokens?: CustomDocToken[];
+    };
+  }, []);
+
   const loadTemplates = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/templates", { cache: "no-store" });
-      if (!res.ok) throw new Error("Gagal memuat daftar template.");
-      const json = (await res.json()) as {
-        templates?: DocTemplateVersion[];
-        customTokens?: CustomDocToken[];
-      };
+      const json = await fetchTemplatesData();
       setTemplates(json.templates ?? []);
       setCustomTokens(json.customTokens ?? []);
     } catch (err) {
@@ -153,17 +161,35 @@ export function TemplateManagementView() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchTemplatesData]);
 
   useEffect(() => {
-    void loadTemplates();
-  }, [loadTemplates]);
+    let cancelled = false;
+    fetchTemplatesData()
+      .then((json) => {
+        if (cancelled) return;
+        setTemplates(json.templates ?? []);
+        setCustomTokens(json.customTokens ?? []);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast.error(err instanceof Error ? err.message : "Gagal memuat data template.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchTemplatesData]);
 
   const filteredTemplates = useMemo(() => {
     const typeOrder: Record<TemplateDocType, number> = {
       "ba-survei": 1,
       bact: 2,
       baut: 3,
+      "perizinan-pu": 4,
+      "perizinan-desa": 5,
     };
     return templates
       .filter((t) => docTypeFilter === "ALL" || t.docType === docTypeFilter)
@@ -264,6 +290,10 @@ export function TemplateManagementView() {
       includeSigners: tpl.manifest?.includeSigners ?? true,
       includeEvidence: tpl.manifest?.includeEvidence ?? true,
       notes: tpl.manifest?.notes ?? "",
+      surveyEvidence:
+        tpl.docType === "ba-survei"
+          ? normalizeSurveyEvidenceSettings(tpl.manifest?.surveyEvidence)
+          : undefined,
     });
   }
 
@@ -405,27 +435,29 @@ export function TemplateManagementView() {
           </p>
         </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3.5 sm:flex-row sm:items-end">
           <div className="space-y-1.5 sm:w-44">
             <Label className="text-xs font-medium">Jenis Dokumen</Label>
             <Select
               value={uploadDocType}
               onValueChange={(v) => setUploadDocType((v as TemplateDocType) || "ba-survei")}
             >
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs data-[size=default]:h-9">
                 <SelectValue>{DOC_TYPE_LABELS[uploadDocType]}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ba-survei">BA Survei</SelectItem>
                 <SelectItem value="bact">LACT / BACT</SelectItem>
                 <SelectItem value="baut">BAUT</SelectItem>
+                <SelectItem value="perizinan-pu">Perizinan PU</SelectItem>
+                <SelectItem value="perizinan-desa">Perizinan Desa</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div className="flex-1 space-y-1.5">
             <Label className="text-xs font-medium">File Template (.docx)</Label>
-            <div className="flex h-9 items-center gap-2 rounded-lg bg-muted/40 px-2.5">
+            <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-muted/30 px-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -436,11 +468,10 @@ export function TemplateManagementView() {
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="xs"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-6 px-2.5 text-xs"
               >
-                <FileUp className="mr-1.5 h-3 w-3" />
+                <FileUp className="h-3.5 w-3.5" />
                 Pilih File
               </Button>
               <span className="truncate text-xs text-muted-foreground">
@@ -453,12 +484,12 @@ export function TemplateManagementView() {
             type="button"
             disabled={uploading || !selectedFile}
             onClick={() => void handleUploadTemplate()}
-            className="h-9"
+            className="text-xs"
           >
             {uploading ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Upload className="mr-1.5 h-3.5 w-3.5" />
+              <Upload className="h-3.5 w-3.5" />
             )}
             Upload Template
           </Button>
@@ -486,7 +517,7 @@ export function TemplateManagementView() {
               <TabsTrigger value="ALL" className="px-3 py-1 text-xs">
                 Semua ({templates.length})
               </TabsTrigger>
-              {(["ba-survei", "bact", "baut"] as const).map((dt) => (
+              {(["ba-survei", "bact", "baut", "perizinan-pu", "perizinan-desa"] as const).map((dt) => (
                 <TabsTrigger key={dt} value={dt} className="px-3 py-1 text-xs">
                   {DOC_TYPE_LABELS[dt]} ({templates.filter((t) => t.docType === dt).length})
                 </TabsTrigger>
@@ -498,10 +529,10 @@ export function TemplateManagementView() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Jenis Dokumen</TableHead>
-              <TableHead className="w-20">Versi</TableHead>
-              <TableHead>Nama File</TableHead>
-              <TableHead>Token Terdeteksi</TableHead>
+              <TableHead className="w-px whitespace-nowrap">Jenis Dokumen</TableHead>
+              <TableHead className="w-16">Versi</TableHead>
+              <TableHead className="w-72">Nama File</TableHead>
+              <TableHead className="w-40">Token Terdeteksi</TableHead>
               <TableHead className="w-28">Status</TableHead>
               <TableHead className="w-32">Diunggah</TableHead>
               <TableHead className="w-28 text-right">Aksi</TableHead>
@@ -521,15 +552,20 @@ export function TemplateManagementView() {
 
                 return (
                   <TableRow key={tpl.id}>
-                    <TableCell className="text-xs font-semibold">
+                    <TableCell className="whitespace-nowrap text-xs font-semibold">
                       {DOC_TYPE_LABELS[tpl.docType]}
                     </TableCell>
                     <TableCell className="font-mono text-xs font-medium">
                       v{tpl.version}
                     </TableCell>
-                    <TableCell className="text-xs font-medium">{tpl.originalName}</TableCell>
                     <TableCell
-                      className="max-w-sm truncate font-mono text-xs text-muted-foreground"
+                      className="max-w-[260px] truncate text-xs font-medium sm:max-w-[320px]"
+                      title={tpl.originalName}
+                    >
+                      {tpl.originalName}
+                    </TableCell>
+                    <TableCell
+                      className="max-w-[130px] truncate font-mono text-xs text-muted-foreground sm:max-w-[160px]"
                       title={tokenSummary}
                     >
                       {tokenSummary}
@@ -796,8 +832,14 @@ export function TemplateManagementView() {
         open={Boolean(manifestTarget)}
         onOpenChange={(open) => !open && setManifestTarget(null)}
       >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
+        <DialogContent
+          className={
+            manifestTarget?.docType === "ba-survei"
+              ? "flex max-h-[88vh] max-w-2xl flex-col overflow-hidden"
+              : "max-w-lg"
+          }
+        >
+          <DialogHeader className="shrink-0">
             <DialogTitle className="text-base">
               Atur Manifest Template ({manifestTarget ? `v${manifestTarget.version}` : ""})
             </DialogTitle>
@@ -807,7 +849,7 @@ export function TemplateManagementView() {
           </DialogHeader>
 
           {manifestTarget && (
-            <div className="space-y-4 text-xs">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
               <div className="space-y-2 rounded-lg bg-muted/30 p-3">
                 <p className="font-semibold">Komponen Lampiran Manifest</p>
                 {[
@@ -833,6 +875,20 @@ export function TemplateManagementView() {
                   );
                 })}
               </div>
+
+              {manifestTarget.docType === "ba-survei" && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">
+                    Setting Prototype &amp; Simulasi Evidence Survei
+                  </Label>
+                  <SurveyEvidenceSettingsPanel
+                    value={normalizeSurveyEvidenceSettings(manifestDraft.surveyEvidence)}
+                    onChange={(next) =>
+                      setManifestDraft((d) => ({ ...d, surveyEvidence: next }))
+                    }
+                  />
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label className="text-xs">
@@ -867,7 +923,7 @@ export function TemplateManagementView() {
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0">
             <Button type="button" variant="outline" onClick={() => setManifestTarget(null)}>
               Tutup
             </Button>
@@ -957,7 +1013,7 @@ export function TemplateManagementView() {
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0">
             <Button type="button" variant="outline" onClick={() => setGuideOpen(false)}>
               Tutup
             </Button>
@@ -1080,7 +1136,7 @@ export function TemplateManagementView() {
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0">
             <Button
               type="button"
               variant="outline"

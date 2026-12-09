@@ -31,6 +31,12 @@ export function sanitizePathSegment(raw: string): string {
 export function createEmptyLopDetail(lopId: string): LopProjectDetail {
   return {
     lopId,
+    infoEvidenceHeader: {
+      mode: "tif",
+      customRows: [],
+      extraFields: [],
+    },
+    evidenceSectionHeaders: {},
     opmConfig: {
       pekerjaanType: "BARU",
       kategori: "ODP",
@@ -40,6 +46,14 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
       judulKop: "",
       pelaksana: "PT. TELKOM AKSES",
       catatan: "",
+      headerMode: "tif",
+      headerProyek: "",
+      headerKontrak: "",
+      headerNoSp: "",
+      headerDistrict: "",
+      headerLokasi: "",
+      headerExtraFields: [],
+      headerCustomRows: [],
     },
     opmGroups: [],
     evidentPekerjaan: [],
@@ -62,6 +76,7 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
     evidentUtGridCols: 3,
     evidentUtGridRows: 2,
     evidentUtGroups: [],
+    tokenOverrides: {},
   };
 }
 
@@ -100,9 +115,48 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
       ];
     }
 
+    const migratedInfoHeader = parsed.infoEvidenceHeader
+      ? {
+          mode: parsed.infoEvidenceHeader.mode === "custom" ? ("custom" as const) : ("tif" as const),
+          customRows: Array.isArray(parsed.infoEvidenceHeader.customRows)
+            ? parsed.infoEvidenceHeader.customRows
+            : [],
+          extraFields: Array.isArray(parsed.infoEvidenceHeader.extraFields)
+            ? parsed.infoEvidenceHeader.extraFields
+            : [],
+        }
+      : {
+          mode: parsed.opmConfig?.headerMode === "custom" ? ("custom" as const) : ("tif" as const),
+          customRows: Array.isArray(parsed.opmConfig?.headerCustomRows)
+            ? parsed.opmConfig.headerCustomRows
+            : [],
+          extraFields: Array.isArray(parsed.opmConfig?.headerExtraFields)
+            ? parsed.opmConfig.headerExtraFields
+            : [],
+        };
+
     return {
       lopId,
-      opmConfig: { ...empty.opmConfig, ...(parsed.opmConfig ?? {}) },
+      infoEvidenceHeader: migratedInfoHeader,
+      evidenceSectionHeaders:
+        parsed.evidenceSectionHeaders && typeof parsed.evidenceSectionHeaders === "object"
+          ? parsed.evidenceSectionHeaders
+          : {},
+      tokenOverrides:
+        parsed.tokenOverrides && typeof parsed.tokenOverrides === "object" && !Array.isArray(parsed.tokenOverrides)
+          ? parsed.tokenOverrides
+          : {},
+      opmConfig: {
+        ...empty.opmConfig,
+        ...(parsed.opmConfig ?? {}),
+        headerMode: parsed.opmConfig?.headerMode === "custom" ? "custom" : "tif",
+        headerExtraFields: Array.isArray(parsed.opmConfig?.headerExtraFields)
+          ? parsed.opmConfig.headerExtraFields
+          : [],
+        headerCustomRows: Array.isArray(parsed.opmConfig?.headerCustomRows)
+          ? parsed.opmConfig.headerCustomRows
+          : [],
+      },
       opmGroups: Array.isArray(parsed.opmGroups) ? parsed.opmGroups : [],
       evidentPekerjaan: legacyPekerjaan,
       evidentPekerjaanTasks: pekerjaanTasks,

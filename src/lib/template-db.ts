@@ -1,6 +1,10 @@
 import fs from "fs/promises";
 import path from "path";
 import JSZip from "jszip";
+import {
+  normalizeSurveyEvidenceSettings,
+  resolveSurveyEvidenceForDocType,
+} from "@/lib/survey-evidence-settings";
 import type {
   CustomDocToken,
   DocTemplateVersion,
@@ -16,19 +20,24 @@ export const ALLOWED_TEMPLATE_DOC_TYPES = new Set<TemplateDocType>([
   "ba-survei",
   "bact",
   "baut",
+  "perizinan-pu",
+  "perizinan-desa",
 ]);
 
 export function sanitizeTemplateSegment(raw: string): string {
   return raw.trim().replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^\.+/, "");
 }
 
-export function createDefaultManifest(): TemplateManifestConfig {
+export function createDefaultManifest(docType?: TemplateDocType): TemplateManifestConfig {
   return {
     includeKop: true,
     includeBoq: true,
     includeSigners: true,
     includeEvidence: true,
     notes: "",
+    ...(docType === "ba-survei"
+      ? { surveyEvidence: normalizeSurveyEvidenceSettings(null) }
+      : {}),
   };
 }
 
@@ -37,14 +46,21 @@ export async function readTemplatesDb(): Promise<TemplatesDatabase> {
     const raw = await fs.readFile(TEMPLATES_META_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<TemplatesDatabase>;
     const templates: DocTemplateVersion[] = Array.isArray(parsed.templates)
-      ? parsed.templates.map((t) => ({
-          ...t,
-          manifest: {
-            ...createDefaultManifest(),
-            ...(t.manifest ?? {}),
-          },
-          tokens: Array.isArray(t.tokens) ? t.tokens : [],
-        }))
+      ? parsed.templates.map((t) => {
+          const surveyEvidence = resolveSurveyEvidenceForDocType(
+            t.docType,
+            t.manifest?.surveyEvidence
+          );
+          return {
+            ...t,
+            manifest: {
+              ...createDefaultManifest(t.docType),
+              ...(t.manifest ?? {}),
+              ...(surveyEvidence ? { surveyEvidence } : {}),
+            },
+            tokens: Array.isArray(t.tokens) ? t.tokens : [],
+          };
+        })
       : [];
     const customTokens: CustomDocToken[] = Array.isArray(parsed.customTokens)
       ? parsed.customTokens

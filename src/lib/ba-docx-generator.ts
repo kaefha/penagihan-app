@@ -3,6 +3,15 @@ import path from "path";
 import JSZip from "jszip";
 import { resolveSafeUploadFile } from "@/lib/lop-detail-db";
 import {
+  buildEqualGridColWidths,
+  computeSurveyPhotoTargetDimensionsEmu,
+  normalizeSurveyEvidenceSettings,
+} from "@/lib/survey-evidence-settings";
+import {
+  buildVolumeBoqTableXml,
+  stripSurveyPrototypeFromDocxBuffer,
+} from "@/lib/survey-evidence-template";
+import {
   readTemplatesDb,
   renderDocxFromTemplateBuffer,
   resolveTemplateFilePath,
@@ -17,9 +26,15 @@ import type {
   MasterLop,
   MasterPersonel,
   MasterSuratPesanan,
+  SurveyEvidenceSettings,
 } from "@/types/opname";
 
-export type BaDocType = "ba-survei" | "bact" | "baut";
+export type BaDocType =
+  | "ba-survei"
+  | "bact"
+  | "baut"
+  | "perizinan-pu"
+  | "perizinan-desa";
 
 interface EmbeddedPhoto {
   rId: string;
@@ -47,6 +62,16 @@ const DOC_TITLES: Record<BaDocType, { title: string; subtitle: string; moduleLab
     title: "BERITA ACARA UJI TERIMA (BAUT)",
     subtitle: "Hasil Uji Terima Pekerjaan, Volume Aktual BOQ, ABD & Evidence Lapangan",
     moduleLabel: "BA Uji Terima",
+  },
+  "perizinan-pu": {
+    title: "PERIZINAN PU",
+    subtitle: "Surat Permohonan Izin & Kelengkapan Administrasi Pekerjaan Umum (PU)",
+    moduleLabel: "Perizinan PU",
+  },
+  "perizinan-desa": {
+    title: "PERIZINAN DESA",
+    subtitle: "Surat Permohonan Izin, Berita Acara Warga & Lembar Persetujuan Desa",
+    moduleLabel: "Perizinan Desa",
   },
 };
 
@@ -143,6 +168,8 @@ const BUILTIN_REF_TEMPLATE_PATHS: Partial<Record<BaDocType, string>> = {
   "ba-survei": path.join(process.cwd(), "01 Referensi-Dokumen", "BA Survei.docx"),
   bact: path.join(process.cwd(), "01 Referensi-Dokumen", "LACT.docx"),
   baut: path.join(process.cwd(), "01 Referensi-Dokumen", "BAUT.docx"),
+  "perizinan-pu": path.join(process.cwd(), "01 Referensi-Dokumen", "Perizinan PU.docx"),
+  "perizinan-desa": path.join(process.cwd(), "01 Referensi-Dokumen", "Perizinan Desa.docx"),
 };
 
 function formatDateIndo(raw?: string): string {
@@ -274,7 +301,13 @@ function paragraphXml(
 function makeTableCell(
   contentXml: string,
   widthDxa: number,
-  opts?: { shadingFill?: string; vAlign?: "top" | "center"; borderNone?: boolean; gridSpan?: number }
+  opts?: {
+    shadingFill?: string;
+    vAlign?: "top" | "center";
+    borderNone?: boolean;
+    gridSpan?: number;
+    marginSideDxa?: number;
+  }
 ): string {
   const span = opts?.gridSpan && opts.gridSpan > 1 ? `<w:gridSpan w:val="${opts.gridSpan}"/>` : "";
   const borders = opts?.borderNone
@@ -284,7 +317,8 @@ function makeTableCell(
     ? `<w:shd w:val="clear" w:color="auto" w:fill="${opts.shadingFill}"/>`
     : "";
   const vAlign = opts?.vAlign ? `<w:vAlign w:val="${opts.vAlign}"/>` : "";
-  const margins = `<w:tcMar><w:top w:w="70" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tcMar>`;
+  const side = opts?.marginSideDxa ?? 100;
+  const margins = `<w:tcMar><w:top w:w="65" w:type="dxa"/><w:left w:w="${side}" w:type="dxa"/><w:bottom w:w="65" w:type="dxa"/><w:right w:w="${side}" w:type="dxa"/></w:tcMar>`;
   return `<w:tc><w:tcPr><w:tcW w:w="${widthDxa}" w:type="dxa"/>${span}${borders}${shd}${margins}${vAlign}</w:tcPr>${contentXml}</w:tc>`;
 }
 
@@ -370,11 +404,12 @@ async function loadSectionMedia(opts: {
 function buildPhotoCellContentXml(
   photo: EmbeddedPhoto,
   docPrId: number,
-  fontFamily: string
+  fontFamily: string,
+  align: "left" | "center" | "right" = "center"
 ): string {
   const hasCaption = Boolean(photo.caption && photo.caption.trim());
   const drawingPara =
-    `<w:p><w:pPr><w:spacing w:before="60" w:after="${hasCaption ? 60 : 140}"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    `<w:p><w:pPr><w:spacing w:before="60" w:after="${hasCaption ? 60 : 140}"/><w:jc w:val="${align}"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${photo.emuWidth}" cy="${photo.emuHeight}"/>` +
     `<wp:docPr id="${docPrId}" name="Survey Photo ${docPrId}"/>` +
     `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
@@ -390,7 +425,7 @@ function buildPhotoCellContentXml(
     drawingPara +
     paragraphXml(photo.caption, {
       sizeHalfPt: 18,
-      align: "center",
+      align,
       spaceAfter: 80,
       fontFamily,
     })
@@ -399,33 +434,46 @@ function buildPhotoCellContentXml(
 
 function buildPhotoGridTableXml(opts: {
   photos: EmbeddedPhoto[];
-  cols: 1 | 2;
+  cols: 1 | 2 | 3;
   totalWidthDxa: number;
   fontFamily: string;
   docPrState: { nextId: number };
   borderless?: boolean;
+  align?: "left" | "center" | "right";
+  marginSideDxa?: number;
 }): string {
-  const colWidth = Math.floor(opts.totalWidthDxa / opts.cols);
-  const colWidths = Array.from({ length: opts.cols }, () => colWidth);
+  const colWidths = buildEqualGridColWidths(opts.totalWidthDxa, opts.cols);
+  const sideMargin = opts.marginSideDxa ?? (opts.cols >= 3 ? 45 : opts.cols === 2 ? 70 : 100);
   const rows: string[] = [];
 
   for (let i = 0; i < opts.photos.length; i += opts.cols) {
     const cells: string[] = [];
     for (let c = 0; c < opts.cols; c += 1) {
       const photo = opts.photos[i + c];
+      const curColWidth = colWidths[c];
       if (!photo) {
         cells.push(
-          makeTableCell(paragraphXml("", { spaceAfter: 20, fontFamily: opts.fontFamily }), colWidth, {
-            borderNone: opts.borderless,
-          })
+          makeTableCell(
+            paragraphXml("", { spaceAfter: 20, fontFamily: opts.fontFamily }),
+            curColWidth,
+            {
+              borderNone: opts.borderless,
+              marginSideDxa: sideMargin,
+            }
+          )
         );
       } else {
         const curDocPrId = opts.docPrState.nextId++;
         cells.push(
-          makeTableCell(buildPhotoCellContentXml(photo, curDocPrId, opts.fontFamily), colWidth, {
-            vAlign: "center",
-            borderNone: opts.borderless,
-          })
+          makeTableCell(
+            buildPhotoCellContentXml(photo, curDocPrId, opts.fontFamily, opts.align ?? "center"),
+            curColWidth,
+            {
+              vAlign: "center",
+              borderNone: opts.borderless,
+              marginSideDxa: sideMargin,
+            }
+          )
         );
       }
     }
@@ -470,118 +518,64 @@ function buildFileListTableXml(
   return makeTable([noWidth, nameWidth], [header, ...bodyRows]);
 }
 
-function buildSurveyBoqTableXml(rows: LopBoqRow[], fontFamily: string): string {
-  const boqTotals = summarizeBoq(rows);
-  const widths = [550, 1450, 2876, 650, 750, 750, 2000];
-  const header = makeTableRow(
-    [
-      ["No", widths[0], "center"],
-      ["Designator", widths[1], "left"],
-      ["Uraian Pekerjaan", widths[2], "left"],
-      ["Sat", widths[3], "center"],
-      ["DRM", widths[4], "right"],
-      ["Aktual", widths[5], "right"],
-      ["Nilai Aktual", widths[6], "right"],
-    ]
-      .map(([label, w, align]) =>
-        makeTableCell(
-          paragraphXml(String(label), {
-            bold: true,
-            sizeHalfPt: 18,
-            align: align as "left" | "center" | "right",
-            spaceAfter: 20,
-            fontFamily,
-          }),
-          Number(w),
-          { shadingFill: "F3F4F6" }
-        )
-      )
-      .join(""),
-    { cantSplit: true, tblHeader: true }
-  );
-
-  const body = rows.map((row, idx) => {
-    const rowTotal = Math.round(
-      Number(row.aktual || 0) * (Number(row.hargaMaterial || 0) + Number(row.hargaJasa || 0))
-    );
-    return makeTableRow(
-      [
-        [String(idx + 1), widths[0], "center"],
-        [row.code, widths[1], "left"],
-        [row.uraian, widths[2], "left"],
-        [row.satuan, widths[3], "center"],
-        [String(row.drm ?? 0), widths[4], "right"],
-        [String(row.aktual ?? 0), widths[5], "right"],
-        [formatRupiah(rowTotal), widths[6], "right"],
-      ]
-        .map(([val, w, align]) =>
-          makeTableCell(
-            paragraphXml(String(val), {
-              sizeHalfPt: 18,
-              align: align as "left" | "center" | "right",
-              spaceAfter: 20,
-              fontFamily,
-            }),
-            Number(w)
-          )
-        )
-        .join(""),
-      { cantSplit: true }
-    );
-  });
-
-  const labelWidth = widths[0] + widths[1] + widths[2] + widths[3] + widths[4] + widths[5];
-  const summaryRows = [
-    ["Total Material", formatRupiah(boqTotals.material), "FAFAFA", 18],
-    ["Total Jasa", formatRupiah(boqTotals.jasa), "FAFAFA", 18],
-    ["TOTAL NILAI BOQ SURVEI", formatRupiah(boqTotals.total), "F3F4F6", 19],
-  ].map(([label, val, fill, sz]) =>
-    makeTableRow(
-      makeTableCell(
-        paragraphXml(String(label), {
-          bold: true,
-          sizeHalfPt: Number(sz),
-          align: "right",
-          spaceAfter: 20,
-          fontFamily,
-        }),
-        labelWidth,
-        { shadingFill: String(fill), gridSpan: 6 }
-      ) +
-        makeTableCell(
-          paragraphXml(String(val), {
-            bold: true,
-            sizeHalfPt: Number(sz),
-            align: "right",
-            spaceAfter: 20,
-            fontFamily,
-          }),
-          widths[6],
-          { shadingFill: String(fill) }
-        ),
-      { cantSplit: true }
-    )
-  );
-
-  return makeTable(widths, [header, ...body, ...summaryRows]);
+function buildSurveyBoqTableXml(
+  rows: LopBoqRow[],
+  fontFamily: string,
+  totalWidthDxa = 9026
+): string {
+  return buildVolumeBoqTableXml(rows, { fontFamily, totalWidthDxa });
 }
 
-async function appendSurveyAppendicesToDocxBuffer({
+export async function appendSurveyAppendicesToDocxBuffer({
   baseDocxBuf,
   lopId,
   detail,
   includeBoq,
   includeEvidence,
+  surveyEvidence,
 }: {
   baseDocxBuf: Buffer;
   lopId: string;
   detail: LopProjectDetail;
   includeBoq: boolean;
   includeEvidence: boolean;
+  surveyEvidence?: Partial<SurveyEvidenceSettings> | null;
 }): Promise<Buffer> {
-  const fontFamily = "Arial Narrow";
+  const cleanBaseBuf = await stripSurveyPrototypeFromDocxBuffer(baseDocxBuf);
+  const cfg = normalizeSurveyEvidenceSettings(surveyEvidence);
+  if (!cfg.enabled) {
+    return cleanBaseBuf;
+  }
+
+  const zip = await JSZip.loadAsync(cleanBaseBuf);
+  const docFile = zip.file("word/document.xml");
+  if (!docFile) return cleanBaseBuf;
+
+  let docXml = await docFile.async("string");
+  const pgSzW = Number(docXml.match(/<w:pgSz\b[^>]*\bw:w="(\d+)"/)?.[1] || 11906);
+  const marL = Number(docXml.match(/<w:pgMar\b[^>]*\bw:left="(\d+)"/)?.[1] || 1440);
+  const marR = Number(docXml.match(/<w:pgMar\b[^>]*\bw:right="(\d+)"/)?.[1] || 1440);
+  const printableDxa = Math.max(4500, pgSzW - marL - marR);
+
+  const {
+    targetWidthEmu: targetPhotoW,
+    maxHeightEmu: targetPhotoMaxH,
+    cellMarginSideDxa,
+  } = computeSurveyPhotoTargetDimensionsEmu({
+    photoWidthIn: cfg.photoWidthIn,
+    photoMaxHeightIn: cfg.photoMaxHeightIn,
+    photoCols: cfg.photoCols,
+    printableDxa,
+  });
+
+  const fontFamily = cfg.fontFamily;
+  const titleHalfPt = Math.max(18, Math.round(cfg.titleFontSizePt * 2));
+  const subtitleHalfPt = Math.max(14, Math.round(cfg.subtitleFontSizePt * 2));
+  const existingDocPrIds = [...docXml.matchAll(/<wp:docPr\b[^>]*\bid="(\d+)"/g)].map((m) =>
+    Number(m[1])
+  );
+  const docPrState = { nextId: Math.max(100001, ...existingDocPrIds) + 1 };
   const rIdState = { nextSeq: 1 };
-  const docPrState = { nextId: 100001 };
   const allPhotos: EmbeddedPhoto[] = [];
   const sectionChunks: string[] = [];
 
@@ -591,7 +585,7 @@ async function appendSurveyAppendicesToDocxBuffer({
     assets: LopUploadedAsset[];
     fallbackBucket: string;
     captionPrefix: string;
-    cols: 1 | 2;
+    cols: 1 | 2 | 3;
     maxW: number;
     maxH: number;
   }) => {
@@ -605,23 +599,24 @@ async function appendSurveyAppendicesToDocxBuffer({
       maxW: opts.maxW,
       maxH: opts.maxH,
       scaleMode: "targetWidth",
-      includeCaption: false,
+      includeCaption: cfg.includeCaption,
+      maxImages: 36,
     });
     if (loaded.photos.length === 0 && loaded.nonImageNames.length === 0) return;
 
     sectionChunks.push(
       paragraphXml(opts.title, {
         bold: true,
-        sizeHalfPt: 26,
+        sizeHalfPt: titleHalfPt,
         align: "center",
         spaceAfter: 40,
         fontFamily,
-        pageBreakBefore: true,
+        pageBreakBefore: cfg.separatePages,
       })
     );
     sectionChunks.push(
       paragraphXml(opts.subtitle, {
-        sizeHalfPt: 19,
+        sizeHalfPt: subtitleHalfPt,
         align: "center",
         spaceAfter: 160,
         fontFamily,
@@ -634,10 +629,12 @@ async function appendSurveyAppendicesToDocxBuffer({
         buildPhotoGridTableXml({
           photos: loaded.photos,
           cols: opts.cols,
-          totalWidthDxa: 9026,
+          totalWidthDxa: printableDxa,
           fontFamily,
           docPrState,
           borderless: true,
+          align: cfg.photoAlign,
+          marginSideDxa: cellMarginSideDxa,
         })
       );
     }
@@ -646,70 +643,78 @@ async function appendSurveyAppendicesToDocxBuffer({
       sectionChunks.push(
         paragraphXml("Daftar Berkas Pendukung:", {
           bold: true,
-          sizeHalfPt: 19,
+          sizeHalfPt: subtitleHalfPt,
           spaceBefore: loaded.photos.length > 0 ? 140 : 0,
           spaceAfter: 60,
           fontFamily,
         })
       );
-      sectionChunks.push(buildFileListTableXml(loaded.nonImageNames, fontFamily));
+      sectionChunks.push(buildFileListTableXml(loaded.nonImageNames, fontFamily, printableDxa));
     }
   };
 
   // Halaman tersendiri 1: Evidence Lingkungan
-  if (includeEvidence) {
+  if (includeEvidence && cfg.sections.lingkungan.enabled) {
     await appendEvidenceSectionPage({
-      title: "LAMPIRAN EVIDENCE LINGKUNGAN",
-      subtitle: "Dokumentasi Kondisi Lingkungan & Lapangan Hasil Survei",
+      title: cfg.sections.lingkungan.title,
+      subtitle: cfg.sections.lingkungan.subtitle,
       assets: detail.surveiLingkunganFiles,
       fallbackBucket: "survei-lingkungan",
       captionPrefix: "Evidence Lingkungan",
-      cols: 1,
-      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
-      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
+      cols: cfg.photoCols,
+      maxW: targetPhotoW,
+      maxH: targetPhotoMaxH,
     });
   }
 
   // Halaman tersendiri 2: BOQ Survei
-  if (includeBoq && (detail.boqRows.length > 0 || detail.boqAttachments.length > 0)) {
-    const boqMedia = await loadSectionMedia({
-      lopId,
-      assets: detail.boqAttachments,
-      fallbackBucket: "boq",
-      captionPrefix: "Lampiran BOQ",
-      rIdState,
-      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
-      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
-      scaleMode: "targetWidth",
-      includeCaption: false,
-    });
+  if (
+    includeBoq &&
+    cfg.sections.boq.enabled &&
+    (cfg.includeBoqTable || cfg.includeBoqPhotos) &&
+    (detail.boqRows.length > 0 || detail.boqAttachments.length > 0)
+  ) {
+    const boqMedia = cfg.includeBoqPhotos
+      ? await loadSectionMedia({
+          lopId,
+          assets: detail.boqAttachments,
+          fallbackBucket: "boq",
+          captionPrefix: "Lampiran BOQ",
+          rIdState,
+          maxW: targetPhotoW,
+          maxH: targetPhotoMaxH,
+          scaleMode: "targetWidth",
+          includeCaption: cfg.includeCaption,
+        })
+      : { photos: [], nonImageNames: [] };
 
+    const hasBoqTableRows = cfg.includeBoqTable && detail.boqRows.length > 0;
     if (
-      detail.boqRows.length > 0 ||
+      hasBoqTableRows ||
       boqMedia.photos.length > 0 ||
       boqMedia.nonImageNames.length > 0
     ) {
       sectionChunks.push(
-        paragraphXml("LAMPIRAN BOQ SURVEI", {
+        paragraphXml(cfg.sections.boq.title, {
           bold: true,
-          sizeHalfPt: 26,
+          sizeHalfPt: titleHalfPt,
           align: "center",
           spaceAfter: 40,
           fontFamily,
-          pageBreakBefore: true,
+          pageBreakBefore: cfg.separatePages,
         })
       );
       sectionChunks.push(
-        paragraphXml("Rincian Kebutuhan Material & Jasa Hasil Survei Lapangan", {
-          sizeHalfPt: 19,
+        paragraphXml(cfg.sections.boq.subtitle, {
+          sizeHalfPt: subtitleHalfPt,
           align: "center",
           spaceAfter: 160,
           fontFamily,
         })
       );
 
-      if (detail.boqRows.length > 0) {
-        sectionChunks.push(buildSurveyBoqTableXml(detail.boqRows, fontFamily));
+      if (hasBoqTableRows) {
+        sectionChunks.push(buildSurveyBoqTableXml(detail.boqRows, fontFamily, printableDxa));
       }
 
       if (boqMedia.photos.length > 0) {
@@ -717,8 +722,8 @@ async function appendSurveyAppendicesToDocxBuffer({
         sectionChunks.push(
           paragraphXml("Lampiran Gambar BOQ Survei:", {
             bold: true,
-            sizeHalfPt: 19,
-            spaceBefore: 160,
+            sizeHalfPt: subtitleHalfPt,
+            spaceBefore: hasBoqTableRows ? 160 : 0,
             spaceAfter: 80,
             fontFamily,
           })
@@ -726,11 +731,13 @@ async function appendSurveyAppendicesToDocxBuffer({
         sectionChunks.push(
           buildPhotoGridTableXml({
             photos: boqMedia.photos,
-            cols: 1,
-            totalWidthDxa: 9026,
+            cols: cfg.photoCols,
+            totalWidthDxa: printableDxa,
             fontFamily,
             docPrState,
             borderless: true,
+            align: cfg.photoAlign,
+            marginSideDxa: cellMarginSideDxa,
           })
         );
       }
@@ -739,64 +746,60 @@ async function appendSurveyAppendicesToDocxBuffer({
         sectionChunks.push(
           paragraphXml("Berkas Lampiran BOQ:", {
             bold: true,
-            sizeHalfPt: 19,
+            sizeHalfPt: subtitleHalfPt,
             spaceBefore: 140,
             spaceAfter: 60,
             fontFamily,
           })
         );
-        sectionChunks.push(buildFileListTableXml(boqMedia.nonImageNames, fontFamily));
+        sectionChunks.push(buildFileListTableXml(boqMedia.nonImageNames, fontFamily, printableDxa));
       }
     }
   }
 
   // Halaman tersendiri 3: Evidence OTDR
-  if (includeEvidence) {
+  if (includeEvidence && cfg.sections.otdr.enabled) {
     await appendEvidenceSectionPage({
-      title: "LAMPIRAN EVIDENCE OTDR",
-      subtitle: "Hasil Ukur / Trace OTDR Survei",
+      title: cfg.sections.otdr.title,
+      subtitle: cfg.sections.otdr.subtitle,
       assets: detail.otdrFiles,
       fallbackBucket: "otdr",
       captionPrefix: "OTDR",
-      cols: 1,
-      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
-      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
+      cols: cfg.photoCols,
+      maxW: targetPhotoW,
+      maxH: targetPhotoMaxH,
     });
   }
 
   // Halaman tersendiri 4: Evidence KML / Jalur FO
-  if (includeEvidence) {
+  if (includeEvidence && cfg.sections.kml.enabled) {
     await appendEvidenceSectionPage({
-      title: "LAMPIRAN EVIDENCE KML / JALUR FO",
-      subtitle: "Peta Jalur & Rute Kabel Fiber Optic Hasil Survei",
+      title: cfg.sections.kml.title,
+      subtitle: cfg.sections.kml.subtitle,
       assets: detail.kmlFiles,
       fallbackBucket: "kml",
       captionPrefix: "KML / Jalur FO",
-      cols: 1,
-      maxW: SURVEY_PHOTO_TARGET_WIDTH_EMU,
-      maxH: SURVEY_PHOTO_MAX_HEIGHT_EMU,
+      cols: cfg.photoCols,
+      maxW: targetPhotoW,
+      maxH: targetPhotoMaxH,
     });
   }
 
   if (sectionChunks.length === 0) {
-    return baseDocxBuf;
+    return cleanBaseBuf;
   }
 
-  const zip = await JSZip.loadAsync(baseDocxBuf);
-  const docFile = zip.file("word/document.xml");
-  if (!docFile) return baseDocxBuf;
-
-  let docXml = await docFile.async("string");
-  docXml = docXml.replace(/<w:document\b([^>]*)>/, (full, attrs: string) => {
+  docXml = docXml.replace(/<w:document\b([^>]*)>/, (_full, attrs: string) => {
     let updatedAttrs = attrs;
-    if (!updatedAttrs.includes("xmlns:r=")) {
-      updatedAttrs +=
-        ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-    }
-    if (!updatedAttrs.includes("xmlns:wp=")) {
-      updatedAttrs +=
-        ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
-    }
+    const ensureNs = (prefix: string, uri: string) => {
+      if (!new RegExp(`\\bxmlns:${prefix}=`).test(updatedAttrs)) {
+        updatedAttrs += ` xmlns:${prefix}="${uri}"`;
+      }
+    };
+    ensureNs("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships");
+    ensureNs("wp", "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing");
+    ensureNs("a", "http://schemas.openxmlformats.org/drawingml/2006/main");
+    ensureNs("pic", "http://schemas.openxmlformats.org/drawingml/2006/picture");
     return `<w:document${updatedAttrs}>`;
   });
 
@@ -929,6 +932,18 @@ function tokenAppliesToDoc(token: CustomDocToken, docType: BaDocType): boolean {
   return token.appliesTo === docType;
 }
 
+/**
+ * Selesaikan relasi Kontrak untuk LOP dari SP terkait terlebih dahulu, lalu fallback ke kontrakId langsung pada LOP.
+ */
+function resolveLopKontrak(
+  db: AppDatabase,
+  lop: MasterLop,
+  sp: MasterSuratPesanan | null
+): MasterKontrak | null {
+  const kontrakId = sp?.kontrakId || lop.kontrakId || "";
+  return kontrakId ? (db.kontraks.find((k) => k.id === kontrakId) ?? null) : null;
+}
+
 function buildTokenMap({
   docType,
   db,
@@ -953,9 +968,41 @@ function buildTokenMap({
   const nowDate = new Date();
   const boqTotals = summarizeBoq(detail.boqRows);
   const surveyMetrics = summarizeSurveyRouteAndCable(detail.boqRows);
+  const districtObj =
+    db.districts.find((d) => d.id === lop.districtId) ??
+    db.districts.find(
+      (d) => d.name.trim().toLowerCase() === (lop.area || "").trim().toLowerCase()
+    ) ??
+    null;
+  const stoObj =
+    db.stos.find((s) => s.id === lop.stoId) ??
+    db.stos.find(
+      (s) => s.code.trim().toLowerCase() === (lop.sto || "").trim().toLowerCase()
+    ) ??
+    null;
+  const pelaksanaObj =
+    db.pelaksanas.find((p) => p.id === lop.pelaksanaId) ??
+    db.pelaksanas.find(
+      (p) => p.name.trim().toLowerCase() === (lop.pelaksana || "").trim().toLowerCase()
+    ) ??
+    null;
+  const mandorObj =
+    db.mandors.find((m) => m.id === lop.mandorId) ??
+    db.mandors.find(
+      (m) => m.name.trim().toLowerCase() === (lop.subcon || "").trim().toLowerCase()
+    ) ??
+    null;
+
+  const resolvedSto = stoObj?.code || lop.sto || "-";
+  const resolvedDistrict = districtObj?.name || lop.area || "-";
+  const resolvedRegional = districtObj?.region || lop.region || "-";
+  const resolvedPelaksana = pelaksanaObj?.name || lop.pelaksana || "PT. TELKOM AKSES";
+  const resolvedMandor = mandorObj?.name || lop.subcon || "-";
+
   const rawOdpAwal = detail.opmConfig?.odpAwal?.trim() || "";
   const catuanOrigin =
-    lop.sto?.trim() || (rawOdpAwal && rawOdpAwal !== "ODP-001" ? rawOdpAwal : "");
+    (stoObj?.code || lop.sto || "").trim() ||
+    (rawOdpAwal && rawOdpAwal !== "ODP-001" ? rawOdpAwal : "");
   const ruteSurvei = catuanOrigin
     ? `${catuanOrigin} to ${lop.name || "-"}`
     : lop.name || "-";
@@ -968,15 +1015,16 @@ function buildTokenMap({
     no_sp: sp?.noSp || "-",
     tgl_sp: sp ? formatDateIndo(sp.tanggalSp) : "-",
     tgl_spmk: sp ? formatDateIndo(sp.tanggalSp) : "-",
-    district: lop.area || "-",
+    district: resolvedDistrict,
     lokasi: lop.name || "-",
-    regional: lop.region || "-",
-    region: lop.region || "-",
-    sto: lop.sto || "-",
+    regional: resolvedRegional,
+    region: resolvedRegional,
+    sto: resolvedSto,
     titik_catuan: catuanOrigin || "-",
     rute_survei: ruteSurvei,
-    pelaksana: lop.pelaksana || "PT. TELKOM AKSES",
-    subcon: lop.subcon || "-",
+    pelaksana: resolvedPelaksana,
+    mandor: resolvedMandor,
+    subcon: resolvedMandor,
     id_ihld: lop.idIhld || "-",
     zrmm: lop.zrmm || lop.name || "-",
     pid: lop.pid || "-",
@@ -997,6 +1045,40 @@ function buildTokenMap({
     nama_pm: pm?.nama || "-",
     nik_pm: pm?.nik || "-",
     jabatan_pm: pm?.jabatan || "-",
+    // Token Perizinan PU (Surat Permohonan, Surat Pernyataan, Data Teknis, Surat Tugas)
+    nomor_surat: "-",
+    kepada_instansi: "Dinas Pekerjaan Umum dan Penataan Ruang",
+    kepada_cq: "Dinas Pekerjaan Umum dan Penataan Ruang",
+    kepada_alamat: "-",
+    perihal_surat: "Permohonan Izin Penempatan Jaringan Kabel Fiber Optik PT. Telkom Infrastruktur Indonesia.",
+    nama_pemohon: "ERICK SONJAYA",
+    jabatan_pemohon: "PGS GM REGIONAL SUMBAGUT",
+    perusahaan_pemohon: resolvedPelaksana || "PT.TELKOM INFRASTRUKTUR INDONESIA",
+    alamat_pemohon: "Jl. Prof. H. M. Yamin No.2, Kesawan, Kec. Medan Bar., Kota Medan, Sumatera Utara 20236",
+    alamat_pemohon_pusat: "Graha Merah Putih Jl.Jend Gatot Subroto Kav. 52 Kuningan, Jakarta 12710",
+    status_jalan_perizinan: "Kabupaten",
+    ruas_jalan_perizinan: lop.name ? `${lop.name} sepanjang ${surveyMetrics.panjangAlur}` : "-",
+    lokasi_singkat_perizinan: lop.name || resolvedDistrict,
+    diameter_hdpe: "0,04 m",
+    luas_pembangunan: "-",
+    nama_perusahaan_teknis: "PT. TELEKOMUNIKASI INDONESIA, Tbk.",
+    npwp_perusahaan: "-",
+    nib_perusahaan: "-",
+    penanggung_jawab_teknis: resolvedPelaksana || "PT.TELKOM INFRASTRUKTUR INDONESIA",
+    provinsi_perizinan: "Sumatera Utara",
+    kabupaten_perizinan: resolvedDistrict,
+    kecamatan_perizinan: "-",
+    desa_perizinan: "-",
+    panjang_pekerjaan: surveyMetrics.panjangAlur,
+    koordinat_awal: "-",
+    koordinat_akhir: "-",
+    jenis_pekerjaan_teknis: "Pembangunan Penempatan Bangunan dan Jaringan Utilitas Kabel Optik di Jalan Kabupaten",
+    label_kabel_teknis: "PT. TELEKOMUNIKASI INDONESIA",
+    nama_penerima_tugas: pm?.nama || "HARUN PARINDURI",
+    jabatan_penerima_tugas: pm?.jabatan || "PM SUMBAGUT",
+    perusahaan_penerima_tugas: resolvedMandor !== "-" ? resolvedMandor : "PT MITRA AKSES INSANI",
+    alamat_penerima_tugas: "Jl. Tebet Timur Dalam III G No.5, RT.3/RW.3, Tebet Tim., Kec. Tebet, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12820",
+    jabatan_ttd_penerima_tugas: "PM PT. MAI SUMBAGUT",
   };
 
   for (const slot of db.penandatangans) {
@@ -1040,6 +1122,14 @@ function buildTokenMap({
     }
   }
 
+  if (detail.tokenOverrides && typeof detail.tokenOverrides === "object") {
+    for (const [key, rawVal] of Object.entries(detail.tokenOverrides)) {
+      if (typeof rawVal === "string" && rawVal.trim() !== "") {
+        values[key] = rawVal;
+      }
+    }
+  }
+
   return values;
 }
 
@@ -1060,7 +1150,7 @@ export function buildBaTokenMapForLop({
   customTokens: CustomDocToken[];
 }): Record<string, string> {
   const sp = db.suratPesanans.find((s) => s.id === lop.suratPesananId) ?? null;
-  const kontrak = sp ? (db.kontraks.find((k) => k.id === sp.kontrakId) ?? null) : null;
+  const kontrak = resolveLopKontrak(db, lop, sp);
   const pm = db.personels.find((p) => p.id === lop.pmPersonelId) ?? null;
   const personelMap = new Map(db.personels.map((p) => [p.id, p]));
 
@@ -1094,7 +1184,7 @@ export async function generateBaDocxBuffer({
 }): Promise<Buffer> {
   const meta = DOC_TITLES[docType];
   const sp = db.suratPesanans.find((s) => s.id === lop.suratPesananId) ?? null;
-  const kontrak = sp ? (db.kontraks.find((k) => k.id === sp.kontrakId) ?? null) : null;
+  const kontrak = resolveLopKontrak(db, lop, sp);
   const pm = db.personels.find((p) => p.id === lop.pmPersonelId) ?? null;
   const personelMap = new Map(db.personels.map((p) => [p.id, p]));
 
@@ -1127,6 +1217,7 @@ export async function generateBaDocxBuffer({
             detail,
             includeBoq: activeTpl.manifest?.includeBoq ?? true,
             includeEvidence: activeTpl.manifest?.includeEvidence ?? true,
+            surveyEvidence: activeTpl.manifest?.surveyEvidence,
           });
         }
         return rendered;
@@ -1184,9 +1275,15 @@ export async function generateBaDocxBuffer({
     });
   } else if (docType === "bact") {
     detail.opmGroups.forEach((grp) => {
-      if (grp.utamaPhoto) collectAsset(grp.utamaPhoto, "opm", `${grp.name} - Foto Utama`);
+      if (grp.utamaPhoto) {
+        collectAsset(
+          grp.utamaPhoto,
+          "opm",
+          grp.utamaPhoto.caption?.trim() || `${grp.name} - Foto Utama`
+        );
+      }
       grp.portPhotos.forEach((p, idx) =>
-        collectAsset(p, "opm", `${grp.name} - Port ${idx + 1}`)
+        collectAsset(p, "opm", p.caption?.trim() || `${grp.name} - Port ${idx + 1}`)
       );
     });
     detail.otdrFiles.forEach((a, i) => collectAsset(a, "otdr", `OTDR #${i + 1}: ${a.originalName}`));
@@ -1254,9 +1351,9 @@ export async function generateBaDocxBuffer({
     ],
     ["Nama Lokasi / LOP", ":", lop.name],
     ["ID IHLD / ZRMM", ":", `${lop.idIhld || "-"} / ${lop.zrmm || lop.name || "-"}`],
-    ["STO / District / Regional", ":", `${lop.sto || "-"} / ${lop.area || "-"} / ${lop.region || "-"}`],
+    ["STO / District / Regional", ":", `${tokenMap.sto} / ${tokenMap.district} / ${tokenMap.regional}`],
     ["PID / WBS", ":", `${lop.pid || "-"} / ${lop.wbs || "-"}`],
-    ["Pelaksana / Subcon", ":", `${lop.pelaksana || "PT. TELKOM AKSES"} / ${lop.subcon || "-"}`],
+    ["Pelaksana / Mandor", ":", `${tokenMap.pelaksana} / ${tokenMap.mandor}`],
     ["Project Manager (PM)", ":", pm ? `${pm.nama} (${pm.nik})` : "-"],
   ].map(([k, sep, v]) => {
     return `<w:tr>${makeTableCell(paragraphXml(k, { bold: true, spaceAfter: 20 }), 2500, { borderNone: true })}${makeTableCell(paragraphXml(sep, { spaceAfter: 20 }), 300, { borderNone: true })}${makeTableCell(paragraphXml(v, { spaceAfter: 20 }), 6838, { borderNone: true })}</w:tr>`;
@@ -1274,92 +1371,20 @@ export async function generateBaDocxBuffer({
 
   // Tabel BOQ
   chunks.push(paragraphXml("I. RINCIAN VOLUME PEKERJAAN (BOQ)", { bold: true, sizeHalfPt: 22, spaceAfter: 100 }));
-  const boqTotals = summarizeBoq(detail.boqRows);
 
   if (detail.boqRows.length === 0) {
     chunks.push(
-      paragraphXml(
-        `Belum ada baris BoQ terstruktur untuk lokasi ini (Nilai SP tercatat: ${
-          lop.nilaiSp && lop.nilaiSp > 0 ? formatRupiah(lop.nilaiSp) : "-"
-        }).`,
-        { sizeHalfPt: 19, spaceAfter: 140 }
-      )
+      paragraphXml("Belum ada baris BoQ terstruktur untuk lokasi ini.", {
+        sizeHalfPt: 19,
+        spaceAfter: 140,
+      })
     );
   } else {
-    const boqHeader = `<w:tr>${[
-      ["No", 600, "center"],
-      ["Designator", 1700, "left"],
-      ["Uraian Pekerjaan", 3238, "left"],
-      ["Sat", 700, "center"],
-      ["DRM", 800, "right"],
-      ["Aktual", 800, "right"],
-      ["Nilai Aktual", 1800, "right"],
-    ]
-      .map(([h, w, a]) =>
-        makeTableCell(
-          paragraphXml(String(h), { bold: true, sizeHalfPt: 18, align: a as "left" | "center" | "right", spaceAfter: 20 }),
-          Number(w),
-          { shadingFill: "F3F4F6" }
-        )
-      )
-      .join("")}</w:tr>`;
-
-    const boqBody = detail.boqRows.map((row, idx) => {
-      const rowTotal = Math.round(Number(row.aktual || 0) * (Number(row.hargaMaterial || 0) + Number(row.hargaJasa || 0)));
-      return `<w:tr>${[
-        [String(idx + 1), 600, "center"],
-        [row.code, 1700, "left"],
-        [row.uraian, 3238, "left"],
-        [row.satuan, 700, "center"],
-        [String(row.drm ?? 0), 800, "right"],
-        [String(row.aktual ?? 0), 800, "right"],
-        [formatRupiah(rowTotal), 1800, "right"],
-      ]
-        .map(([val, w, a]) =>
-          makeTableCell(
-            paragraphXml(String(val), { sizeHalfPt: 17, align: a as "left" | "center" | "right", spaceAfter: 20 }),
-            Number(w)
-          )
-        )
-        .join("")}</w:tr>`;
-    });
-
-    const boqSummary = `<w:tr>${makeTableCell(
-      paragraphXml("Total Material", { bold: true, sizeHalfPt: 18, align: "right", spaceAfter: 20 }),
-      7838,
-      { shadingFill: "FAFAFA", gridSpan: 6 }
-    )}${makeTableCell(
-      paragraphXml(formatRupiah(boqTotals.material), { bold: true, sizeHalfPt: 18, align: "right", spaceAfter: 20 }),
-      1800,
-      { shadingFill: "FAFAFA" }
-    )}</w:tr>`;
-    const boqSummaryJasa = `<w:tr>${makeTableCell(
-      paragraphXml("Total Jasa", { bold: true, sizeHalfPt: 18, align: "right", spaceAfter: 20 }),
-      7838,
-      { shadingFill: "FAFAFA", gridSpan: 6 }
-    )}${makeTableCell(
-      paragraphXml(formatRupiah(boqTotals.jasa), { bold: true, sizeHalfPt: 18, align: "right", spaceAfter: 20 }),
-      1800,
-      { shadingFill: "FAFAFA" }
-    )}</w:tr>`;
-    const boqSummaryTotal = `<w:tr>${makeTableCell(
-      paragraphXml("TOTAL NILAI BOQ AKTUAL", { bold: true, sizeHalfPt: 19, align: "right", spaceAfter: 20 }),
-      7838,
-      { shadingFill: "F3F4F6", gridSpan: 6 }
-    )}${makeTableCell(
-      paragraphXml(formatRupiah(boqTotals.total), { bold: true, sizeHalfPt: 19, align: "right", spaceAfter: 20 }),
-      1800,
-      { shadingFill: "F3F4F6" }
-    )}</w:tr>`;
-
     chunks.push(
-      makeTable([600, 1700, 3238, 700, 800, 800, 1800], [
-        boqHeader,
-        ...boqBody,
-        boqSummary,
-        boqSummaryJasa,
-        boqSummaryTotal,
-      ])
+      buildVolumeBoqTableXml(detail.boqRows, {
+        fontFamily: "Arial",
+        totalWidthDxa: 9638,
+      })
     );
   }
 

@@ -70,18 +70,21 @@ export function LopManagementView() {
       .map((l) => {
         const pm = data.personels.find((p) => p.id === l.pmPersonelId);
         const sp = data.suratPesanans.find((s) => s.id === l.suratPesananId);
+        const district = data.districts.find((d) => d.id === l.districtId);
+        const stoObj = data.stos.find((s) => s.id === l.stoId);
+        const mandor = data.mandors.find((m) => m.id === l.mandorId);
         const docReadyCount = countDocReadiness(l.docReadiness);
         return {
           raw: l,
           id: l.id,
           name: l.name,
           idIhld: l.idIhld ?? "",
-          region: l.region ?? "",
+          region: district?.region || l.region || "",
           pmName: pm?.nama ?? "Belum ditentukan",
-          sto: l.sto ?? "",
-          district: l.area ?? "",
+          sto: stoObj?.code || l.sto || "",
+          district: district?.name || l.area || "",
           noSp: sp?.noSp ?? "",
-          subcon: l.subcon ?? "",
+          mandorName: mandor?.name || l.subcon || "",
           nilaiSp: l.nilaiSp ?? 0,
           docReadyCount,
           docReadiness: l.docReadiness,
@@ -89,7 +92,16 @@ export function LopManagementView() {
           verifAdmin: l.verifAdmin ?? "menunggu",
         };
       });
-  }, [data.lops, data.personels, data.suratPesanans, pmFilter, regionFilter]);
+  }, [
+    data.lops,
+    data.personels,
+    data.suratPesanans,
+    data.districts,
+    data.stos,
+    data.mandors,
+    pmFilter,
+    regionFilter,
+  ]);
 
   const table = useTableSortFilter<
     (typeof enrichedRows)[number],
@@ -98,7 +110,7 @@ export function LopManagementView() {
     enrichedRows,
     useCallback(
       (r) =>
-        `${r.name} ${r.idIhld} ${r.region} ${r.pmName} ${r.sto} ${r.district} ${r.noSp} ${r.subcon}`,
+        `${r.name} ${r.idIhld} ${r.region} ${r.pmName} ${r.sto} ${r.district} ${r.noSp} ${r.mandorName}`,
       []
     ),
     useCallback((r, k) => r[k], [])
@@ -123,7 +135,7 @@ export function LopManagementView() {
   }, [pmFilter, data.personels]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header Judul */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -286,7 +298,7 @@ export function LopManagementView() {
                 onSort={table.toggleSort}
               />
               <SortableTableHead
-                label="SP & Subcon"
+                label="SP & Mandor"
                 sortKey="noSp"
                 sort={table.sort}
                 onSort={table.toggleSort}
@@ -357,7 +369,7 @@ export function LopManagementView() {
 
                     <TableCell>
                       <div className="font-medium">{row.noSp || "-"}</div>
-                      <div className="text-xs text-muted-foreground">{row.subcon || "-"}</div>
+                      <div className="text-xs text-muted-foreground">{row.mandorName || "-"}</div>
                     </TableCell>
 
                     <TableCell className="text-right font-medium">
@@ -453,6 +465,11 @@ export function LopManagementView() {
         editLop={editingLop}
         personels={data.personels}
         suratPesanans={data.suratPesanans}
+        kontraks={data.kontraks}
+        districts={data.districts}
+        stos={data.stos}
+        mandors={data.mandors}
+        pelaksanas={data.pelaksanas}
         onSave={async (item, editId) => {
           await saveEntity("lops", item, editId, () => {
             setDialogOpen(false);

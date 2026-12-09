@@ -12,7 +12,7 @@ export default function DashboardLayout({
       <AppSidebar />
       <SidebarInset className="min-w-0">
         <AppHeader />
-        <div className="min-w-0 flex-1 p-6">{children}</div>
+        <div className="min-w-0 flex-1 p-4 sm:p-5">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );

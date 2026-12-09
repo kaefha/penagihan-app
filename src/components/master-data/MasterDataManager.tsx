@@ -1,16 +1,19 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { Loader2, MapPin, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type {
   MasterAlatKerja,
   MasterDesignator,
+  MasterDistrict,
+  MasterKontrak,
   MasterLop,
   MasterMandor,
   MasterMandorPrice,
   MasterSettings,
 } from "@/types/opname";
+import { AssignLopDialog, LopMultiSelectChecklist } from "./AssignLopDialog";
 import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
   SortableTableHead,
@@ -86,7 +89,9 @@ const SECTION_META: Record<MasterSection, { title: string; description: string }
 export function MasterDataManager({ section }: { section: MasterSection }) {
   const [loading, setLoading] = useState(true);
   const [lops, setLops] = useState<MasterLop[]>([]);
+  const [districts, setDistricts] = useState<MasterDistrict[]>([]);
   const [designators, setDesignators] = useState<MasterDesignator[]>([]);
+  const [kontraks, setKontraks] = useState<MasterKontrak[]>([]);
   const [alatKerja, setAlatKerja] = useState<MasterAlatKerja[]>([]);
   const [mandors, setMandors] = useState<MasterMandor[]>([]);
   const [mandorPrices, setMandorPrices] = useState<MasterMandorPrice[]>([]);
@@ -100,6 +105,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   const [lopDialogOpen, setLopDialogOpen] = useState(false);
   const [lopEditId, setLopEditId] = useState<string | null>(null);
   const [lopName, setLopName] = useState("");
+  const [lopDistrictId, setLopDistrictId] = useState("NONE");
   const [lopArea, setLopArea] = useState("");
   const [lopRegion, setLopRegion] = useState("");
   const [lopRegionFilter, setLopRegionFilter] = useState("ALL");
@@ -126,6 +132,12 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   const [mndKtp, setMndKtp] = useState("");
   const [mndTelp, setMndTelp] = useState("");
   const [mndRek, setMndRek] = useState("");
+  const [mndLopIds, setMndLopIds] = useState<string[]>([]);
+  const [assignMandorTarget, setAssignMandorTarget] = useState<{
+    id: string;
+    name: string;
+    initialLopIds: string[];
+  } | null>(null);
 
   // Harga Mandor form & edit
   const [mpFilterMandor, setMpFilterMandor] = useState("ALL");
@@ -141,14 +153,18 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
       const res = await fetch("/api/master-data", { cache: "no-store" });
       const data = (await res.json()) as {
         lops: MasterLop[];
+        districts: MasterDistrict[];
         designators: MasterDesignator[];
+        kontraks: MasterKontrak[];
         alatKerja: MasterAlatKerja[];
         mandors: MasterMandor[];
         mandorPrices: MasterMandorPrice[];
         settings: MasterSettings;
       };
       setLops(data.lops ?? []);
+      setDistricts(data.districts ?? []);
       setDesignators(data.designators ?? []);
+      setKontraks(data.kontraks ?? []);
       setAlatKerja(data.alatKerja ?? []);
       setMandors(data.mandors ?? []);
       setMandorPrices(data.mandorPrices ?? []);
@@ -251,16 +267,18 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
     return list.map((mp) => {
       const mandor = mandors.find((m) => m.id === mp.mandorId);
       const des = designators.find((d) => d.id === mp.designatorId);
+      const khs = des?.kontrakId ? kontraks.find((k) => k.id === des.kontrakId) : null;
       return {
         ...mp,
         mandorName: mandor?.name ?? mp.mandorId,
         desCode: des?.code ?? mp.designatorId,
+        desKhs: khs?.noKhs ?? "Standar",
         desJenis: des?.jenis ?? "-",
         desSatuan: des?.satuan ?? "-",
         desHargaStandar: des?.hargaSatuan ?? 0,
       };
     });
-  }, [mandorPrices, mpFilterMandor, mandors, designators]);
+  }, [mandorPrices, mpFilterMandor, mandors, designators, kontraks]);
 
   const mpTable = useTableSortFilter<
     (typeof enrichedMandorPrices)[number],
@@ -268,7 +286,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   >(
     enrichedMandorPrices,
     useCallback(
-      (r) => `${r.mandorName} ${r.desCode} ${r.desJenis} ${r.desSatuan}`,
+      (r) => `${r.mandorName} ${r.desCode} ${r.desKhs} ${r.desJenis} ${r.desSatuan}`,
       []
     ),
     useCallback((r, k) => r[k], [])
@@ -282,14 +300,17 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   const mpSelectedMandorLabel =
     mandors.find((m) => m.id === mpMandorId)?.name ?? "Pilih Mandor";
   const mpSelectedDes = designators.find((d) => d.id === mpDesignatorId);
+  const mpSelectedDesKhs = mpSelectedDes?.kontrakId
+    ? kontraks.find((k) => k.id === mpSelectedDes.kontrakId)?.noKhs
+    : null;
   const mpSelectedDesLabel = mpSelectedDes
-    ? `${mpSelectedDes.code} — ${mpSelectedDes.jenis}`
+    ? `${mpSelectedDes.code} [${mpSelectedDesKhs ?? "Standar"}] — ${mpSelectedDes.jenis}`
     : "Pilih Designator";
 
   const meta = SECTION_META[section];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -317,8 +338,9 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                 onClick={() => {
                   setLopEditId(null);
                   setLopName("");
-                  setLopArea("");
-                  setLopRegion("");
+                  setLopDistrictId(districts[0]?.id ?? "NONE");
+                  setLopArea(districts[0]?.name ?? "");
+                  setLopRegion(districts[0]?.region ?? "");
                   setLopDialogOpen(true);
                 }}
               >
@@ -430,6 +452,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   setMndKtp("");
                   setMndTelp("");
                   setMndRek("");
+                  setMndLopIds([]);
                   setMndDialogOpen(true);
                 }}
               >
@@ -536,6 +559,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                               onClick={() => {
                                 setLopEditId(l.id);
                                 setLopName(l.name);
+                                setLopDistrictId(l.districtId || "NONE");
                                 setLopArea(l.area);
                                 setLopRegion(l.region || "");
                                 setLopDialogOpen(true);
@@ -579,7 +603,12 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   e.preventDefault();
                   void saveEntity(
                     "lops",
-                    { name: lopName, area: lopArea, region: lopRegion },
+                    {
+                      name: lopName,
+                      districtId: lopDistrictId === "NONE" ? "" : lopDistrictId,
+                      area: lopArea,
+                      region: lopRegion,
+                    },
                     lopEditId,
                     () => {
                       setLopDialogOpen(false);
@@ -599,12 +628,36 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Area / Lokasi</Label>
-                  <Input
-                    placeholder="Contoh: Medan"
-                    value={lopArea}
-                    onChange={(e) => setLopArea(e.target.value)}
-                  />
+                  <Label className="text-xs">District / Area (dari Master District)</Label>
+                  <Select
+                    value={lopDistrictId}
+                    onValueChange={(v) => {
+                      const nextId = String(v || "NONE");
+                      setLopDistrictId(nextId);
+                      const d = districts.find((x) => x.id === nextId);
+                      if (d) {
+                        setLopArea(d.name);
+                        if (d.region) setLopRegion(d.region);
+                      }
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue>
+                        {lopDistrictId === "NONE"
+                          ? lopArea || "Pilih District"
+                          : districts.find((d) => d.id === lopDistrictId)?.name || lopArea || "Pilih District"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE">Pilih District</SelectItem>
+                      {districts.map((d) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          {d.name}
+                          {d.region ? ` (${d.region})` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs">Region</Label>
@@ -966,37 +1019,76 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                       sort={mndTable.sort}
                       onSort={mndTable.toggleSort}
                     />
-                    <TableHead className="w-16 text-right">Aksi</TableHead>
+                    <TableHead>LOP Ditangani</TableHead>
+                    <TableHead className="w-40 text-right">Aksi</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {mndTable.pagedRows.length > 0 ? (
-                    mndTable.pagedRows.map((m) => (
-                      <TableRow key={m.id}>
-                        <TableCell className="font-medium">{m.name}</TableCell>
-                        <TableCell>{m.noKtp || "-"}</TableCell>
-                        <TableCell>{m.noTelp || "-"}</TableCell>
-                        <TableCell>{m.noRek || "-"}</TableCell>
-                        <TableCell className="text-right">
-                          <RowActionMenu
-                            ariaLabel={`Menu aksi ${m.name}`}
-                            detailHref={`/master-data/mandor/${m.id}`}
-                            onEdit={() => {
-                              setMndEditId(m.id);
-                              setMndName(m.name);
-                              setMndKtp(m.noKtp);
-                              setMndTelp(m.noTelp);
-                              setMndRek(m.noRek);
-                              setMndDialogOpen(true);
-                            }}
-                            onDelete={() => void deleteEntity("mandors", m.id)}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    mndTable.pagedRows.map((m) => {
+                      const linkedLops = lops.filter((l) => l.mandorId === m.id);
+                      return (
+                        <TableRow key={m.id}>
+                          <TableCell className="font-medium">{m.name}</TableCell>
+                          <TableCell>{m.noKtp || "-"}</TableCell>
+                          <TableCell>{m.noTelp || "-"}</TableCell>
+                          <TableCell>{m.noRek || "-"}</TableCell>
+                          <TableCell>
+                            {linkedLops.length === 0 ? (
+                              <span className="text-xs text-muted-foreground">Belum ada LOP</span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1">
+                                <Badge variant="secondary" className="font-mono text-[10px]">
+                                  {linkedLops.length} LOP
+                                </Badge>
+                                {linkedLops.slice(0, 2).map((l) => (
+                                  <Badge key={l.id} variant="outline" className="text-[11px] font-normal">
+                                    {l.name}
+                                  </Badge>
+                                ))}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  setAssignMandorTarget({
+                                    id: m.id,
+                                    name: m.name,
+                                    initialLopIds: linkedLops.map((l) => l.id),
+                                  })
+                                }
+                                className="h-7 px-2 text-xs"
+                              >
+                                <MapPin className="mr-1 h-3 w-3" />
+                                Atur LOP
+                              </Button>
+                              <RowActionMenu
+                                ariaLabel={`Menu aksi ${m.name}`}
+                                detailHref={`/master-data/mandor/${m.id}`}
+                                onEdit={() => {
+                                  setMndEditId(m.id);
+                                  setMndName(m.name);
+                                  setMndKtp(m.noKtp);
+                                  setMndTelp(m.noTelp);
+                                  setMndRek(m.noRek);
+                                  setMndLopIds(linkedLops.map((l) => l.id));
+                                  setMndDialogOpen(true);
+                                }}
+                                onDelete={() => void deleteEntity("mandors", m.id)}
+                              />
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={5} className="text-center text-muted-foreground">
+                      <TableCell colSpan={6} className="text-center text-muted-foreground">
                         Tidak ada data Mandor yang cocok.
                       </TableCell>
                     </TableRow>
@@ -1007,7 +1099,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
           </div>
 
           <Dialog open={mndDialogOpen} onOpenChange={setMndDialogOpen}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle>{mndEditId ? "Edit Mandor" : "Tambah Mandor"}</DialogTitle>
               </DialogHeader>
@@ -1016,7 +1108,13 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   e.preventDefault();
                   void saveEntity(
                     "mandors",
-                    { name: mndName, noKtp: mndKtp, noTelp: mndTelp, noRek: mndRek },
+                    {
+                      name: mndName,
+                      noKtp: mndKtp,
+                      noTelp: mndTelp,
+                      noRek: mndRek,
+                      assignLopIds: mndLopIds,
+                    },
                     mndEditId,
                     () => {
                       setMndDialogOpen(false);
@@ -1059,6 +1157,20 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                     onChange={(e) => setMndRek(e.target.value)}
                   />
                 </div>
+                <LopMultiSelectChecklist
+                  label="Tetapkan ke LOP Terkait (Mandor)"
+                  lops={lops}
+                  selectedIds={mndLopIds}
+                  onChange={setMndLopIds}
+                  getHintBadge={(l) => {
+                    if (l.mandorId && l.mandorId !== mndEditId) {
+                      const other = mandors.find((x) => x.id === l.mandorId);
+                      return other ? `Mandor: ${other.name}` : null;
+                    }
+                    return null;
+                  }}
+                  compact
+                />
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setMndDialogOpen(false)}>
                     Batal
@@ -1071,6 +1183,28 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
               </form>
             </DialogContent>
           </Dialog>
+
+          {assignMandorTarget && (
+            <AssignLopDialog
+              key={`mnd-${assignMandorTarget.id}`}
+              open
+              onOpenChange={(open) => !open && setAssignMandorTarget(null)}
+              entity="mandors"
+              entityId={assignMandorTarget.id}
+              title={`Atur LOP — Mandor ${assignMandorTarget.name}`}
+              description="Pilih lokasi/LOP yang ditangani oleh Mandor ini."
+              lops={lops}
+              initialLopIds={assignMandorTarget.initialLopIds}
+              getHintBadge={(l) => {
+                if (l.mandorId && l.mandorId !== assignMandorTarget.id) {
+                  const other = mandors.find((x) => x.id === l.mandorId);
+                  return other ? `Saat ini: ${other.name}` : null;
+                }
+                return null;
+              }}
+              onSaved={loadData}
+            />
+          )}
         </>
       )}
 
@@ -1128,7 +1262,10 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                       <TableRow key={mp.id}>
                         <TableCell className="font-medium">{mp.mandorName}</TableCell>
                         <TableCell>
-                          <Badge variant="outline">{mp.desCode}</Badge>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant="outline">{mp.desCode}</Badge>
+                            <span className="text-[11px] text-muted-foreground">{mp.desKhs}</span>
+                          </div>
                         </TableCell>
                         <TableCell>{mp.desJenis}</TableCell>
                         <TableCell>{mp.desSatuan}</TableCell>
@@ -1236,11 +1373,16 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                       <SelectValue placeholder="Pilih Designator">{mpSelectedDesLabel}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {designators.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>
-                          {d.code} — {d.jenis}
-                        </SelectItem>
-                      ))}
+                      {designators.map((d) => {
+                        const khsNo = d.kontrakId
+                          ? kontraks.find((k) => k.id === d.kontrakId)?.noKhs
+                          : null;
+                        return (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.code} [{khsNo ?? "Standar"}] — {d.jenis}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                 </div>

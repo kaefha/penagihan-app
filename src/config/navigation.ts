@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Calculator,
+  ClipboardCheck,
   Database,
   FileCode2,
   FileSignature,
@@ -8,6 +9,7 @@ import {
   LayoutDashboard,
   Map,
   MapPin,
+  ShieldCheck,
 } from "lucide-react";
 
 export interface NavSubItem {
@@ -74,14 +76,40 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Tools & Data",
+    label: "Dokumen",
     items: [
       {
-        title: "Dokumen",
-        href: "/dokumen",
-        icon: FileText,
-        description: "Export dokumen Berita Acara Survei, BACT, dan BAUT per lokasi LOP.",
+        title: "Status BA",
+        href: "/dokumen/status",
+        icon: ClipboardCheck,
+        description: "Ringkasan status kesiapan BA Survei, BA Commissioning Test, dan BA Uji Terima.",
       },
+      {
+        title: "Berita Acara",
+        href: "/dokumen/berita-acara/ba-survei",
+        icon: FileText,
+        description: "Pratinjau dan ekspor dokumen Berita Acara per jenis BA.",
+        children: [
+          { title: "BA Survei", href: "/dokumen/berita-acara/ba-survei" },
+          { title: "BA Commissioning Test", href: "/dokumen/berita-acara/bact" },
+          { title: "BA Uji Terima", href: "/dokumen/berita-acara/baut" },
+        ],
+      },
+      {
+        title: "Perizinan",
+        href: "/dokumen/perizinan/pu",
+        icon: ShieldCheck,
+        description: "Kelola dokumen perizinan proyek untuk instansi PU dan Desa.",
+        children: [
+          { title: "Perizinan PU", href: "/dokumen/perizinan/pu" },
+          { title: "Perizinan Desa", href: "/dokumen/perizinan/desa" },
+        ],
+      },
+    ],
+  },
+  {
+    label: "Tools & Data",
+    items: [
       {
         title: "Manajemen Template",
         href: "/templates",
@@ -101,9 +129,12 @@ export const NAV_GROUPS: NavGroup[] = [
         description: "Kelola LOP, designator, alat kerja, mandor, kontrak, surat pesanan, personel, dan penandatangan.",
         children: [
           { title: "LOP", href: "/master-data/lop" },
+          { title: "District", href: "/master-data/district" },
+          { title: "STO", href: "/master-data/sto" },
           { title: "Designator", href: "/master-data/designator" },
           { title: "Alat Kerja", href: "/master-data/alat-kerja" },
           { title: "Mandor", href: "/master-data/mandor" },
+          { title: "Pelaksana", href: "/master-data/pelaksana" },
           { title: "Kontrak", href: "/master-data/kontrak" },
           { title: "Surat Pesanan", href: "/master-data/surat-pesanan" },
           { title: "Personel", href: "/master-data/personel" },

@@ -7,6 +7,7 @@ import type {
   LopProjectDetail,
   LopUploadedAsset,
   MasterDesignator,
+  MasterKontrak,
 } from "@/types/opname";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ interface SurveiBlockConfig {
 export function LopSurveiTab({
   lopId,
   lopName,
+  kontrak,
   designators,
   detail,
   onSaveDetailPatch,
@@ -43,6 +45,7 @@ export function LopSurveiTab({
 }: {
   lopId: string;
   lopName: string;
+  kontrak?: MasterKontrak | null;
   designators: MasterDesignator[];
   detail: LopProjectDetail;
   onSaveDetailPatch: (patch: Partial<LopProjectDetail>) => Promise<void>;
@@ -97,6 +100,7 @@ export function LopSurveiTab({
         <LopBoqTab
           lopId={lopId}
           lopName={lopName}
+          kontrak={kontrak}
           designators={designators}
           boqRows={detail.boqRows}
           boqAttachments={detail.boqAttachments}
@@ -184,7 +188,6 @@ export function LopSurveiTab({
           variant="outline"
           size="sm"
           onClick={() => setAllBlocksOpen(!allOpen)}
-          className="h-7 px-2.5 text-xs"
         >
           {allOpen ? "Tutup Semua" : "Buka Semua"}
         </Button>

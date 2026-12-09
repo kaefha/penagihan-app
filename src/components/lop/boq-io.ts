@@ -1,11 +1,52 @@
-import JSZip from "jszip";
 import type { LopBoqRow, MasterDesignator } from "@/types/opname";
+import {
+  escapeCsvCell,
+  parseNumberLoose,
+  readSpreadsheetFile,
+  triggerBlobDownload,
+} from "@/lib/spreadsheet-io";
 
 export interface BoqTotalsSummary {
   material: number;
   jasa: number;
   total: number;
   aktualRowsCount: number;
+}
+
+/**
+ * Filter dan prioritaskan daftar Designator berdasarkan Kontrak KHS aktif.
+ * Designator khusus KHS didahulukan, lalu fallback ke Designator Standar/Umum (kontrakId kosong).
+ */
+export function resolveDesignatorsForKontrak(
+  designators: MasterDesignator[],
+  kontrakId?: string | null
+): {
+  khsDesignators: MasterDesignator[];
+  umumDesignators: MasterDesignator[];
+  effectiveDesignators: MasterDesignator[];
+  hasKhsSpecific: boolean;
+} {
+  const umumDesignators = designators.filter((d) => !(d.kontrakId || ""));
+  const khsDesignators = kontrakId
+    ? designators.filter((d) => (d.kontrakId || "") === kontrakId)
+    : [];
+  const hasKhsSpecific = khsDesignators.length > 0;
+  const khsCodes = new Set(khsDesignators.map((d) => d.code.trim().toLowerCase()));
+  const nonConflictingUmum = umumDesignators.filter(
+    (d) => !khsCodes.has(d.code.trim().toLowerCase())
+  );
+  const effectiveDesignators = hasKhsSpecific
+    ? [...khsDesignators, ...nonConflictingUmum]
+    : umumDesignators.length > 0
+      ? umumDesignators
+      : designators;
+
+  return {
+    khsDesignators,
+    umumDesignators,
+    effectiveDesignators,
+    hasKhsSpecific,
+  };
 }
 
 /**
@@ -55,12 +96,8 @@ export function computeBoqTotals(rows: LopBoqRow[]): BoqTotalsSummary {
   };
 }
 
-function escapeCsvCell(value: string | number): string {
-  const str = String(value ?? "");
-  if (/[;"\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
+function getBoqSourcePlaceholder() {
+  return ["J-DS-SM-1", "Penyambungan kabel optik", "core", 0, 15000, 0, 0] as Array<string | number>;
 }
 
 /**
@@ -98,7 +135,7 @@ export function downloadBoqTemplateCsv(
         });
 
   if (sourceRows.length === 0) {
-    sourceRows.push(["J-DS-SM-1", "Penyambungan kabel optik", "core", 0, 15000, 0, 0]);
+    sourceRows.push(getBoqSourcePlaceholder());
   }
 
   const lines = [
@@ -108,174 +145,12 @@ export function downloadBoqTemplateCsv(
 
   const csvContent = `\uFEFF${lines.join("\r\n")}`;
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  const safeName = lopName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "lop";
-  anchor.href = url;
-  anchor.download = `template-boq-${safeName}.csv`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
-}
-
-function parseNumberLoose(raw: string | undefined): number {
-  if (!raw) return 0;
-  let cleaned = raw.trim().replace(/[^\d.,-]/g, "");
-  if (!cleaned) return 0;
-
-  const hasComma = cleaned.includes(",");
-  const hasDot = cleaned.includes(".");
-  if (hasComma && hasDot) {
-    if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")) {
-      cleaned = cleaned.replace(/\./g, "").replace(",", ".");
-    } else {
-      cleaned = cleaned.replace(/,/g, "");
-    }
-  } else if (hasComma) {
-    const afterComma = cleaned.split(",")[1] ?? "";
-    cleaned = afterComma.length === 3 ? cleaned.replace(/,/g, "") : cleaned.replace(",", ".");
-  }
-
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function parseDelimitedText(text: string): string[][] {
-  const clean = text.replace(/^\uFEFF/, "");
-  const firstLine = clean.split(/\r?\n/)[0] ?? "";
-  const semiCount = (firstLine.match(/;/g) ?? []).length;
-  const tabCount = (firstLine.match(/\t/g) ?? []).length;
-  const commaCount = (firstLine.match(/,/g) ?? []).length;
-
-  let delimiter = ",";
-  if (semiCount >= commaCount && semiCount >= tabCount && semiCount > 0) delimiter = ";";
-  else if (tabCount > commaCount && tabCount > 0) delimiter = "\t";
-
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < clean.length; i += 1) {
-    const ch = clean[i];
-    const next = clean[i + 1];
-
-    if (inQuotes) {
-      if (ch === '"' && next === '"') {
-        cell += '"';
-        i += 1;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        cell += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === delimiter) {
-      row.push(cell.trim());
-      cell = "";
-    } else if (ch === "\r" && next === "\n") {
-      row.push(cell.trim());
-      rows.push(row);
-      row = [];
-      cell = "";
-      i += 1;
-    } else if (ch === "\n" || ch === "\r") {
-      row.push(cell.trim());
-      rows.push(row);
-      row = [];
-      cell = "";
-    } else {
-      cell += ch;
-    }
-  }
-
-  if (cell.length > 0 || row.length > 0) {
-    row.push(cell.trim());
-    rows.push(row);
-  }
-
-  return rows.filter((r) => r.some((c) => c.length > 0));
-}
-
-function columnLettersToIndex(letters: string): number {
-  let index = 0;
-  for (let i = 0; i < letters.length; i += 1) {
-    index = index * 26 + (letters.charCodeAt(i) - 64);
-  }
-  return Math.max(0, index - 1);
-}
-
-async function parseXlsxRows(file: File): Promise<string[][]> {
-  const buffer = await file.arrayBuffer();
-  const zip = await JSZip.loadAsync(buffer);
-  const parser = new DOMParser();
-
-  const sharedStrings: string[] = [];
-  const sharedEntry = zip.file("xl/sharedStrings.xml");
-  if (sharedEntry) {
-    const xml = await sharedEntry.async("string");
-    const doc = parser.parseFromString(xml, "application/xml");
-    const siNodes = Array.from(doc.getElementsByTagName("si"));
-    for (const si of siNodes) {
-      const tNodes = Array.from(si.getElementsByTagName("t"));
-      sharedStrings.push(tNodes.map((n) => n.textContent ?? "").join(""));
-    }
-  }
-
-  const sheetPath =
-    Object.keys(zip.files)
-      .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
-      .sort()[0] ?? "";
-  if (!sheetPath) {
-    throw new Error("Worksheet tidak ditemukan di file .xlsx.");
-  }
-
-  const sheetXml = await zip.file(sheetPath)!.async("string");
-  const sheetDoc = parser.parseFromString(sheetXml, "application/xml");
-  const rowNodes = Array.from(sheetDoc.getElementsByTagName("row"));
-
-  const table: string[][] = [];
-  for (const rowNode of rowNodes) {
-    const rowValues: string[] = [];
-    const cellNodes = Array.from(rowNode.getElementsByTagName("c"));
-    for (let fallbackIdx = 0; fallbackIdx < cellNodes.length; fallbackIdx += 1) {
-      const c = cellNodes[fallbackIdx];
-      const ref = c.getAttribute("r") ?? "";
-      const colMatch = ref.match(/^([A-Z]+)/i);
-      const colIdx = colMatch ? columnLettersToIndex(colMatch[1].toUpperCase()) : fallbackIdx;
-      const cellType = c.getAttribute("t") ?? "";
-
-      let textVal = "";
-      if (cellType === "inlineStr") {
-        textVal = Array.from(c.getElementsByTagName("t"))
-          .map((t) => t.textContent ?? "")
-          .join("");
-      } else {
-        const vNode = c.getElementsByTagName("v")[0];
-        const rawV = vNode?.textContent ?? "";
-        if (cellType === "s") {
-          const idx = Number(rawV);
-          textVal = Number.isFinite(idx) ? (sharedStrings[idx] ?? "") : "";
-        } else {
-          textVal = rawV;
-        }
-      }
-
-      while (rowValues.length <= colIdx) rowValues.push("");
-      rowValues[colIdx] = textVal.trim();
-    }
-
-    if (rowValues.some((v) => v.length > 0)) {
-      table.push(rowValues);
-    }
-  }
-
-  return table;
+  const safeName =
+    lopName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "lop";
+  triggerBlobDownload(blob, `template-boq-${safeName}.csv`);
 }
 
 /**
@@ -285,10 +160,7 @@ export async function parseBoqImportFile(
   file: File,
   designators: MasterDesignator[]
 ): Promise<{ rows: LopBoqRow[]; skipped: number }> {
-  const lower = file.name.toLowerCase();
-  const matrix = lower.endsWith(".xlsx")
-    ? await parseXlsxRows(file)
-    : parseDelimitedText(await file.text());
+  const matrix = await readSpreadsheetFile(file);
 
   if (matrix.length === 0) {
     throw new Error("File BOQ kosong atau tidak terbaca.");

@@ -16,9 +16,7 @@ import type {
   LopOdpGroup,
   LopOpmConfig,
   LopUploadedAsset,
-  MasterKontrak,
   MasterLop,
-  MasterSuratPesanan,
 } from "@/types/opname";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,20 +50,16 @@ function buildNextOdpNames(startLabel: string, count: number): string[] {
 
 interface LopOpmTabProps {
   lop: MasterLop;
-  sp: MasterSuratPesanan | null;
-  kontrak: MasterKontrak | null;
   opmConfig: LopOpmConfig;
   opmGroups: LopOdpGroup[];
   onSaveOpm: (config: LopOpmConfig, groups: LopOdpGroup[]) => Promise<void>;
 }
 
 /**
- * Tab 4 (OPM): Konfigurasi generator ODP/ODC/ODF dan manajemen foto Utama + Port per ODP.
+ * Tab OPM: Konfigurasi generator ODP/ODC/ODF dan manajemen foto Utama + Port per ODP.
  */
 export function LopOpmTab({
   lop,
-  sp,
-  kontrak,
   opmConfig,
   opmGroups,
   onSaveOpm,
@@ -74,8 +68,6 @@ export function LopOpmTab({
   const [groups, setGroups] = useState<LopOdpGroup[]>(opmGroups);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [subTab, setSubTab] = useState<"konfigurasi" | "lanjutan">("konfigurasi");
-  const [dataUmumMode, setDataUmumMode] = useState<"auto" | "manual">("auto");
-  const [dataUmumOpen, setDataUmumOpen] = useState(true);
   const [colsCount, setColsCount] = useState<3 | 4>(3);
   const [saving, setSaving] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
@@ -88,9 +80,7 @@ export function LopOpmTab({
       ...opmConfig,
       odpAwal: opmConfig.odpAwal || `ODP-${lop.sto || "STO"}/001`,
       pelaksana: opmConfig.pelaksana || lop.pelaksana || "PT. TELKOM AKSES",
-      judulKop:
-        opmConfig.judulKop ||
-        `EVIDENCE OPM — ${lop.name}`,
+      judulKop: opmConfig.judulKop || `EVIDENCE OPM — ${lop.name}`,
     });
     setGroups(opmGroups);
   }, [lop.id, lop.name, lop.pelaksana, lop.sto, opmConfig, opmGroups]);
@@ -246,6 +236,31 @@ export function LopOpmTab({
     toast.success(`${group.name} dihapus.`);
   }
 
+  function handleUpdateUtamaCaption(groupId: string, caption: string) {
+    setGroups((prev) =>
+      prev.map((g) =>
+        g.id === groupId && g.utamaPhoto
+          ? { ...g, utamaPhoto: { ...g.utamaPhoto, caption } }
+          : g
+      )
+    );
+  }
+
+  function handleUpdatePortCaption(groupId: string, photoId: string, caption: string) {
+    setGroups((prev) =>
+      prev.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              portPhotos: g.portPhotos.map((p) =>
+                p.id === photoId ? { ...p, caption } : p
+              ),
+            }
+          : g
+      )
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Header Toolbar */}
@@ -285,105 +300,6 @@ export function LopOpmTab({
               Save
             </Button>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Data Umum / Kop OPM */}
-      <Card className="gap-0 py-0">
-        <CardContent className="space-y-3 px-4 py-2.5">
-          <button
-            type="button"
-            onClick={() => setDataUmumOpen((o) => !o)}
-            className="flex w-full items-center justify-between text-left"
-          >
-            <div>
-              <p className="text-xs font-semibold">Data Umum</p>
-              <p className="text-[11px] text-muted-foreground">
-                Kop Proyek, Pelaksana &amp; Lokasi (Auto sinkron dari LOP &amp; SP)
-              </p>
-            </div>
-            {dataUmumOpen ? (
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
-            ) : (
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            )}
-          </button>
-
-          {dataUmumOpen && (
-            <div className="space-y-3 border-t pt-3">
-              <div className="flex gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={dataUmumMode === "auto" ? "default" : "outline"}
-                  onClick={() => setDataUmumMode("auto")}
-                >
-                  Auto (SP &amp; LOP)
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={dataUmumMode === "manual" ? "default" : "outline"}
-                  onClick={() => setDataUmumMode("manual")}
-                >
-                  Manual
-                </Button>
-              </div>
-
-              <div className="grid gap-2 text-xs sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Judul</Label>
-                  <Input
-                    readOnly={dataUmumMode === "auto"}
-                    value={
-                      dataUmumMode === "auto"
-                        ? `EVIDENCE OPM — ${lop.name}`
-                        : (config.judulKop ?? "")
-                    }
-                    onChange={(e) =>
-                      setConfig((c) => ({ ...c, judulKop: e.target.value }))
-                    }
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Pelaksana</Label>
-                  <Input
-                    readOnly={dataUmumMode === "auto"}
-                    value={
-                      dataUmumMode === "auto"
-                        ? lop.pelaksana || "PT. TELKOM AKSES"
-                        : (config.pelaksana ?? "")
-                    }
-                    onChange={(e) =>
-                      setConfig((c) => ({ ...c, pelaksana: e.target.value }))
-                    }
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Proyek</Label>
-                  <Input
-                    readOnly
-                    value={sp?.pekerjaan || "-"}
-                    className="h-8 bg-muted/30 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">Kontrak / No. SP</Label>
-                  <Input
-                    readOnly
-                    value={
-                      kontrak
-                        ? `${kontrak.noKhs}${sp ? ` / ${sp.noSp}` : ""}`
-                        : (sp?.noSp || "-")
-                    }
-                    className="h-8 bg-muted/30 text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
         </CardContent>
       </Card>
 
@@ -551,7 +467,32 @@ export function LopOpmTab({
             const utamaInputKey = `${group.id}-utama`;
             const portsInputKey = `${group.id}-ports`;
 
-            return (
+            function handleUpdateUtamaCaption(groupId: string, caption: string) {
+    setGroups((prev) =>
+      prev.map((g) =>
+        g.id === groupId && g.utamaPhoto
+          ? { ...g, utamaPhoto: { ...g.utamaPhoto, caption } }
+          : g
+      )
+    );
+  }
+
+  function handleUpdatePortCaption(groupId: string, photoId: string, caption: string) {
+    setGroups((prev) =>
+      prev.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              portPhotos: g.portPhotos.map((p) =>
+                p.id === photoId ? { ...p, caption } : p
+              ),
+            }
+          : g
+      )
+    );
+  }
+
+  return (
               <Card key={group.id} className="gap-0 overflow-hidden py-0">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
                   <button
@@ -645,12 +586,23 @@ export function LopOpmTab({
                             <Button
                               type="button"
                               variant="ghost"
-                              size="icon"
+                              size="icon-xs"
                               onClick={() => void handleRemoveUtama(group.id)}
-                              className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                              className="text-muted-foreground hover:text-destructive"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
+                          </div>
+                          <div className="border-t bg-muted/20 px-2.5 py-1.5">
+                            <Input
+                              value={group.utamaPhoto.caption ?? ""}
+                              onChange={(e) =>
+                                handleUpdateUtamaCaption(group.id, e.target.value)
+                              }
+                              onBlur={() => void persist(config, groups)}
+                              placeholder="Keterangan foto ODP utama..."
+                              className="h-7 bg-background text-[11px]"
+                            />
                           </div>
                         </div>
                       )}
@@ -733,6 +685,17 @@ export function LopOpmTab({
                                   <Trash2 className="h-3 w-3" />
                                 </button>
                               </div>
+                              <div className="border-t bg-muted/20 p-1.5">
+                                <Input
+                                  value={photo.caption ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdatePortCaption(group.id, photo.id, e.target.value)
+                                  }
+                                  onBlur={() => void persist(config, groups)}
+                                  placeholder={`Keterangan Port ${idx + 1} (mis. -18.5 dBm)...`}
+                                  className="h-7 bg-background text-[11px]"
+                                />
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -750,7 +713,9 @@ export function LopOpmTab({
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle className="truncate text-sm">
-              {previewAsset?.originalName ?? "Pratinjau Foto OPM"}
+              {previewAsset?.caption?.trim() ||
+                previewAsset?.originalName ||
+                "Pratinjau Foto OPM"}
             </DialogTitle>
           </DialogHeader>
           {previewAsset && (

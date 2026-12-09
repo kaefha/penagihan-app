@@ -7,23 +7,37 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  CheckCircle2,
+  Circle,
   Eye,
   Grid2x2,
+  Image as ImageIcon,
   Italic,
+  Layers,
   Loader2,
+  Lock,
   Plus,
   RotateCcw,
+  Ruler,
   Save,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  Table2,
+  Type,
   Underline,
+  Unlock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { SYSTEM_TOKEN_GUIDE } from "@/lib/doc-tokens";
+import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
 import type {
   CanvasDocumentModel,
+  CanvasDocumentPatchPayload,
+  CanvasImageItem,
+  CanvasImagePatch,
+  CanvasPageMarginPatch,
   CanvasParagraphItem,
-  CanvasParagraphPatch,
   CanvasTableBorders,
   CanvasTextAlign,
   CanvasTextRun,
@@ -31,7 +45,10 @@ import type {
   DocTemplateVersion,
   MasterLop,
   MasterPenandatangan,
+  SurveyEvidenceSettings,
+  TemplateDocType,
 } from "@/types/opname";
+import { SurveyEvidenceSettingsPanel } from "@/components/templates/SurveyEvidenceSettingsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,12 +77,123 @@ interface EditableParagraphState {
   underline: boolean;
   fontSizePt: number;
   fontFamily: string;
+  spaceBeforePt: number;
+  spaceAfterPt: number;
+  lineHeightRatio: number;
+  indentLeftPx: number;
+  indentFirstLinePx: number;
+}
+
+interface EditableTableState {
+  tableIndex: number;
+  colWidths: number[];
+  rowHeightsPx: Record<number, number>;
 }
 
 const DOC_LABELS: Record<string, string> = {
   "ba-survei": "BA Survei",
   bact: "LACT / BACT",
   baut: "BAUT",
+  "perizinan-pu": "Perizinan PU",
+  "perizinan-desa": "Perizinan Desa",
+};
+
+const RECOMMENDED_TOKENS_BY_TYPE: Record<TemplateDocType, string[]> = {
+  "ba-survei": [
+    "proyek",
+    "district",
+    "regional",
+    "pelaksana",
+    "hari_bact_text",
+    "tanggal_bact_text",
+    "bulan_bact_text",
+    "tahun_bact_text",
+    "tanggal_ba_lap",
+    "rute_survei",
+    "panjang_alur",
+    "kebutuhan_kabel",
+    "nama_waspang_tif",
+    "nik_waspang_tif",
+    "nama_pm",
+    "jabatan_pm",
+  ],
+  bact: [
+    "proyek",
+    "kontrak",
+    "tgl_kontrak",
+    "no_sp",
+    "tgl_spmk",
+    "district",
+    "lokasi",
+    "pelaksana",
+    "hari_bact_text",
+    "tanggal_bact_text",
+    "bulan_bact_text",
+    "tahun_bact_text",
+    "nama_waspang_ta",
+    "nik_waspang_ta",
+    "jabatan_waspang_ta",
+  ],
+  baut: [
+    "proyek",
+    "kontrak",
+    "tgl_kontrak",
+    "no_sp",
+    "tgl_spmk",
+    "district",
+    "lokasi",
+    "pelaksana",
+    "id_ihld",
+    "sto",
+    "tanggal_ba_lap",
+    "hari_bact_text",
+    "tanggal_bact_text",
+    "bulan_bact_text",
+    "tahun_bact_text",
+  ],
+  "perizinan-pu": [
+    "nomor_surat",
+    "kepada_instansi",
+    "kepada_cq",
+    "kepada_alamat",
+    "perihal_surat",
+    "nama_pemohon",
+    "jabatan_pemohon",
+    "perusahaan_pemohon",
+    "alamat_pemohon",
+    "status_jalan_perizinan",
+    "ruas_jalan_perizinan",
+    "diameter_hdpe",
+    "luas_pembangunan",
+    "nama_perusahaan_teknis",
+    "npwp_perusahaan",
+    "nib_perusahaan",
+    "kabupaten_perizinan",
+    "kecamatan_perizinan",
+    "desa_perizinan",
+    "panjang_pekerjaan",
+    "koordinat_awal",
+    "koordinat_akhir",
+    "nama_penerima_tugas",
+    "jabatan_penerima_tugas",
+    "perusahaan_penerima_tugas",
+    "alamat_penerima_tugas",
+    "jabatan_ttd_penerima_tugas",
+    "lokasi",
+    "tanggal_hari_ini",
+  ],
+  "perizinan-desa": [
+    "district",
+    "regional",
+    "lokasi",
+    "pelaksana",
+    "mandor",
+    "tanggal_hari_ini",
+    "hari_bact_text",
+    "tanggal_bact_text",
+    "bulan_bact_text",
+    "tahun_bact_text",
+  ],
 };
 
 const FONT_OPTIONS = [
@@ -76,6 +204,26 @@ const FONT_OPTIONS = [
   "Tahoma",
   "Verdana",
 ];
+
+function pxToCm(px: number): number {
+  return Math.round(((px * 2.54) / 96) * 100) / 100;
+}
+
+function cmToPx(cm: number): number {
+  return Math.round(((cm * 96) / 2.54) * 10) / 10;
+}
+
+function pxToIn(px: number): number {
+  return Math.round((px / 96) * 100) / 100;
+}
+
+function dxaToCm(dxa: number): number {
+  return Math.round((dxa / 566.929) * 100) / 100;
+}
+
+function cmToDxa(cm: number): number {
+  return Math.round(cm * 566.929);
+}
 
 function resolveCssFontFamily(docFont: string): string {
   const f = docFont.trim();
@@ -178,30 +326,63 @@ function renderTokenizedText(
   });
 }
 
-function collectOriginalParagraphMap(
-  model: CanvasDocumentModel | null
-): Record<number, CanvasParagraphItem> {
-  const map: Record<number, CanvasParagraphItem> = {};
-  if (!model) return map;
+function collectOriginalMaps(model: CanvasDocumentModel | null): {
+  paraMap: Record<number, CanvasParagraphItem>;
+  imgMap: Record<string, CanvasImageItem>;
+  tableList: Array<Extract<CanvasDocumentModel["blocks"][number], { kind: "table" }>>;
+  paraToTableCell: Record<
+    number,
+    { tableIndex: number; rowIndex: number; colIndex: number }
+  >;
+} {
+  const paraMap: Record<number, CanvasParagraphItem> = {};
+  const imgMap: Record<string, CanvasImageItem> = {};
+  const tableList: Array<Extract<CanvasDocumentModel["blocks"][number], { kind: "table" }>> =
+    [];
+  const paraToTableCell: Record<
+    number,
+    { tableIndex: number; rowIndex: number; colIndex: number }
+  > = {};
+
+  if (!model) return { paraMap, imgMap, tableList, paraToTableCell };
+
+  for (const h of model.headerItems) {
+    imgMap[h.id] = h;
+  }
+
   for (const blk of model.blocks) {
     if (blk.kind === "paragraph") {
-      map[blk.paragraph.paraIndex] = blk.paragraph;
-    } else {
-      for (const row of blk.rows) {
-        for (const cell of row.cells) {
-          for (const p of cell.paragraphs) {
-            map[p.paraIndex] = p;
-          }
-        }
+      paraMap[blk.paragraph.paraIndex] = blk.paragraph;
+      for (const img of blk.paragraph.imageItems) {
+        imgMap[img.id] = img;
       }
+    } else {
+      const tableIdx = tableList.length;
+      tableList.push(blk);
+      blk.rows.forEach((row, rIdx) => {
+        row.cells.forEach((cell, cIdx) => {
+          for (const p of cell.paragraphs) {
+            paraMap[p.paraIndex] = p;
+            paraToTableCell[p.paraIndex] = {
+              tableIndex: tableIdx,
+              rowIndex: rIdx,
+              colIndex: cIdx,
+            };
+            for (const img of p.imageItems) {
+              imgMap[img.id] = img;
+            }
+          }
+        });
+      });
     }
   }
-  return map;
+
+  return { paraMap, imgMap, tableList, paraToTableCell };
 }
 
 /**
- * Dialog Canvas Visual Word-Faithful untuk mengedit teks, tipografi (font, ukuran, gaya, perataan),
- * dan menyisipkan {{token}} langsung di halaman A4 sesuai pratinjau Word/PDF.
+ * Dialog Canvas Visual Word-Faithful dengan kontrol pemetaan token (klik/seleksi/drag & peta struktur),
+ * pengatur ukuran gambar, lebar kolom tabel, tinggi baris, spasi paragraf, serta margin halaman.
  */
 export function TemplateCanvasEditorDialog({
   template,
@@ -222,22 +403,44 @@ export function TemplateCanvasEditorDialog({
 }) {
   const open = Boolean(template);
   const [loadedKey, setLoadedKey] = useState("");
+  const [loadedTemplate, setLoadedTemplate] = useState<DocTemplateVersion | null>(null);
   const [model, setModel] = useState<CanvasDocumentModel | null>(null);
   const [tokenValues, setTokenValues] = useState<Record<string, string> | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // State edit paragraf, gambar, tabel, margin halaman, & setting evidence survei
   const [edits, setEdits] = useState<Record<number, EditableParagraphState>>({});
+  const [imageEdits, setImageEdits] = useState<Record<string, CanvasImagePatch>>({});
+  const [tableEdits, setTableEdits] = useState<Record<number, EditableTableState>>({});
+  const [marginEdit, setMarginEdit] = useState<CanvasPageMarginPatch | null>(null);
+  const [surveyEvidenceEdit, setSurveyEvidenceEdit] = useState<SurveyEvidenceSettings | null>(null);
+  const [applyingEvidence, setApplyingEvidence] = useState(false);
+
+  // State seleksi aktif
   const [selectedParaIndex, setSelectedParaIndex] = useState<number | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const [selectedTableCtx, setSelectedTableCtx] = useState<{
+    tableIndex: number;
+    rowIndex: number;
+    colIndex: number;
+  } | null>(null);
+  const [selectedSnippet, setSelectedSnippet] = useState("");
+  const [lockAspect, setLockAspect] = useState(true);
+
+  // Tampilan & Panel kanan
   const [viewMode, setViewMode] = useState<"tokens" | "simulate">("tokens");
   const [simLopId, setSimLopId] = useState<string>("NONE");
+  const [sidebarTab, setSidebarTab] = useState<"tokens" | "structure" | "evidence">("tokens");
   const [tokenSearch, setTokenSearch] = useState("");
   const [highlightedToken, setHighlightedToken] = useState<string | null>(null);
   const [savingMode, setSavingMode] = useState<"overwrite" | "newVersion" | null>(null);
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [showTableGuides, setShowTableGuides] = useState<boolean>(true);
+  const [showMarginPanel, setShowMarginPanel] = useState<boolean>(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cursorSelectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   const effectiveLopId = viewMode === "simulate" && simLopId !== "NONE" ? simLopId : "NONE";
   const requestKey = template ? `${template.id}::${effectiveLopId}` : "";
@@ -258,6 +461,7 @@ export function TemplateCanvasEditorDialog({
       .then(async (res) => {
         const json = (await res.json()) as {
           error?: string;
+          template?: DocTemplateVersion;
           model?: CanvasDocumentModel;
           tokenValues?: Record<string, string> | null;
         };
@@ -269,6 +473,7 @@ export function TemplateCanvasEditorDialog({
       .then((json) => {
         if (cancelled) return;
         setModel(json.model ?? null);
+        if (json.template) setLoadedTemplate(json.template);
         setTokenValues(json.tokenValues ?? null);
         setErrorMsg(null);
         setLoadedKey(currentReqKey);
@@ -283,11 +488,15 @@ export function TemplateCanvasEditorDialog({
     return () => {
       cancelled = true;
       ctrl.abort();
+      dragCleanupRef.current?.();
     };
   }, [template, effectiveLopId]);
 
   const loading = Boolean(template) && loadedKey !== requestKey;
-  const origMap = useMemo(() => collectOriginalParagraphMap(model), [model]);
+  const { paraMap: origMap, imgMap: origImgMap, tableList, paraToTableCell } = useMemo(
+    () => collectOriginalMaps(model),
+    [model]
+  );
 
   function getParaState(orig: CanvasParagraphItem): EditableParagraphState {
     return (
@@ -300,8 +509,45 @@ export function TemplateCanvasEditorDialog({
         underline: orig.underline,
         fontSizePt: orig.fontSizePt,
         fontFamily: orig.fontFamily,
+        spaceBeforePt: orig.spaceBeforePt,
+        spaceAfterPt: orig.spaceAfterPt,
+        lineHeightRatio: orig.lineHeightRatio,
+        indentLeftPx: orig.indentLeftPx,
+        indentFirstLinePx: orig.indentFirstLinePx,
       }
     );
+  }
+
+  function getImageState(orig: CanvasImageItem): CanvasImagePatch & { orig: CanvasImageItem } {
+    const edited = imageEdits[orig.id];
+    return {
+      id: orig.id,
+      widthPx: edited?.widthPx ?? orig.widthPx,
+      heightPx: edited?.heightPx ?? orig.heightPx,
+      align: edited?.align ?? orig.align,
+      orig,
+    };
+  }
+
+  function getTableState(tableIndex: number): EditableTableState {
+    const blk = tableList[tableIndex];
+    const edited = tableEdits[tableIndex];
+    if (edited) return edited;
+    return {
+      tableIndex,
+      colWidths: blk?.colWidths ?? [],
+      rowHeightsPx: {},
+    };
+  }
+
+  function getActiveMargins(): CanvasPageMarginPatch {
+    if (marginEdit) return marginEdit;
+    return {
+      marginTopPx: model?.page.marginTopPx ?? 96,
+      marginRightPx: model?.page.marginRightPx ?? 96,
+      marginBottomPx: model?.page.marginBottomPx ?? 96,
+      marginLeftPx: model?.page.marginLeftPx ?? 96,
+    };
   }
 
   function updateSelectedPatch(updater: (prev: EditableParagraphState) => EditableParagraphState) {
@@ -309,16 +555,7 @@ export function TemplateCanvasEditorDialog({
     const orig = origMap[selectedParaIndex];
     if (!orig || !orig.editable) return;
     setEdits((prev) => {
-      const current = prev[orig.paraIndex] ?? {
-        paraIndex: orig.paraIndex,
-        text: orig.text,
-        align: orig.align,
-        bold: orig.bold,
-        italic: orig.italic,
-        underline: orig.underline,
-        fontSizePt: orig.fontSizePt,
-        fontFamily: orig.fontFamily,
-      };
+      const current = prev[orig.paraIndex] ?? getParaState(orig);
       const updated = updater(current);
       const unchanged =
         updated.text === orig.text &&
@@ -327,7 +564,12 @@ export function TemplateCanvasEditorDialog({
         updated.italic === orig.italic &&
         updated.underline === orig.underline &&
         updated.fontSizePt === orig.fontSizePt &&
-        updated.fontFamily === orig.fontFamily;
+        updated.fontFamily === orig.fontFamily &&
+        updated.spaceBeforePt === orig.spaceBeforePt &&
+        updated.spaceAfterPt === orig.spaceAfterPt &&
+        updated.lineHeightRatio === orig.lineHeightRatio &&
+        updated.indentLeftPx === orig.indentLeftPx &&
+        updated.indentFirstLinePx === orig.indentFirstLinePx;
       if (unchanged) {
         const next = { ...prev };
         delete next[orig.paraIndex];
@@ -337,23 +579,124 @@ export function TemplateCanvasEditorDialog({
     });
   }
 
+  function updateImagePatch(
+    imgId: string,
+    patch: Partial<CanvasImagePatch>
+  ) {
+    const orig = origImgMap[imgId];
+    if (!orig) return;
+    setImageEdits((prev) => {
+      const cur = prev[imgId] ?? {
+        id: imgId,
+        widthPx: orig.widthPx,
+        heightPx: orig.heightPx,
+        align: orig.align,
+      };
+      const nextPatch: CanvasImagePatch = {
+        id: imgId,
+        widthPx: Math.max(16, Math.round(patch.widthPx ?? cur.widthPx)),
+        heightPx: Math.max(12, Math.round(patch.heightPx ?? cur.heightPx)),
+        align: patch.align !== undefined ? patch.align : cur.align,
+      };
+      const unchanged =
+        nextPatch.widthPx === Math.round(orig.widthPx) &&
+        nextPatch.heightPx === Math.round(orig.heightPx) &&
+        nextPatch.align === orig.align;
+      if (unchanged) {
+        const next = { ...prev };
+        delete next[imgId];
+        return next;
+      }
+      return { ...prev, [imgId]: nextPatch };
+    });
+  }
+
+  function startImageCornerDrag(e: React.PointerEvent, img: CanvasImageItem) {
+    e.preventDefault();
+    e.stopPropagation();
+    const cur = getImageState(img);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startW = cur.widthPx;
+    const startH = cur.heightPx;
+    const aspect = startW / Math.max(1, startH);
+    const zoomFactor = zoomPct / 100;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / zoomFactor;
+      const dy = (ev.clientY - startY) / zoomFactor;
+      const nextW = Math.max(24, Math.min(720, Math.round(startW + dx)));
+      const nextH = lockAspect
+        ? Math.max(18, Math.round(nextW / aspect))
+        : Math.max(18, Math.min(900, Math.round(startH + dy)));
+      updateImagePatch(img.id, { widthPx: nextW, heightPx: nextH });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      dragCleanupRef.current = null;
+    };
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cleanup);
+  }
+
+  function startTableColResizeDrag(
+    e: React.PointerEvent,
+    tableIndex: number,
+    colIdx: number
+  ) {
+    e.preventDefault();
+    e.stopPropagation();
+    const tState = getTableState(tableIndex);
+    if (colIdx < 0 || colIdx >= tState.colWidths.length - 1) return;
+
+    const startX = e.clientX;
+    const origCols = [...tState.colWidths];
+    const pairTotal = origCols[colIdx] + origCols[colIdx + 1];
+    const zoomFactor = zoomPct / 100;
+
+    const onMove = (ev: PointerEvent) => {
+      const dxPx = (ev.clientX - startX) / zoomFactor;
+      const dxDxa = Math.round(dxPx * 15);
+      const minDxa = 360;
+      const nextLeft = Math.max(minDxa, Math.min(pairTotal - minDxa, origCols[colIdx] + dxDxa));
+      const nextRight = pairTotal - nextLeft;
+      const nextCols = [...origCols];
+      nextCols[colIdx] = nextLeft;
+      nextCols[colIdx + 1] = nextRight;
+
+      setTableEdits((prev) => ({
+        ...prev,
+        [tableIndex]: {
+          ...(prev[tableIndex] ?? { tableIndex, colWidths: origCols, rowHeightsPx: {} }),
+          colWidths: nextCols,
+        },
+      }));
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      dragCleanupRef.current = null;
+    };
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cleanup);
+  }
+
   function insertTokenIntoPara(paraIndex: number, tokenKey: string, atCursor = true) {
     const orig = origMap[paraIndex];
     if (!orig || !orig.editable) return;
 
     const snippet = `{{${tokenKey}}}`;
     setEdits((prev) => {
-      const current = prev[paraIndex] ?? {
-        paraIndex,
-        text: orig.text,
-        align: orig.align,
-        bold: orig.bold,
-        italic: orig.italic,
-        underline: orig.underline,
-        fontSizePt: orig.fontSizePt,
-        fontFamily: orig.fontFamily,
-      };
-
+      const current = prev[paraIndex] ?? getParaState(orig);
       const raw = current.text;
       let start = raw.length;
       let end = raw.length;
@@ -377,7 +720,10 @@ export function TemplateCanvasEditorDialog({
       };
     });
 
+    setSelectedImageId(null);
     setSelectedParaIndex(paraIndex);
+    setSelectedTableCtx(paraToTableCell[paraIndex] ?? null);
+    setSelectedSnippet("");
     setHighlightedToken(tokenKey);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -390,9 +736,19 @@ export function TemplateCanvasEditorDialog({
 
   function handleSelectBlock(orig: CanvasParagraphItem) {
     if (!orig.editable) return;
+    setSelectedImageId(null);
     setSelectedParaIndex(orig.paraIndex);
+    setSelectedTableCtx(paraToTableCell[orig.paraIndex] ?? null);
+    setSelectedSnippet("");
     const cur = getParaState(orig);
     cursorSelectionRef.current = { start: cur.text.length, end: cur.text.length };
+  }
+
+  function handleSelectImage(imgId: string) {
+    setSelectedParaIndex(null);
+    setSelectedTableCtx(null);
+    setSelectedSnippet("");
+    setSelectedImageId(imgId);
   }
 
   const liveUsedTokens = useMemo(() => {
@@ -407,6 +763,16 @@ export function TemplateCanvasEditorDialog({
     }
     return Array.from(set);
   }, [origMap, edits]);
+
+  const recommendedTokens = useMemo(() => {
+    if (!template) return [];
+    const list = RECOMMENDED_TOKENS_BY_TYPE[template.docType] ?? [];
+    const usedSet = new Set(liveUsedTokens);
+    return list.map((tk) => ({
+      token: tk,
+      mapped: usedSet.has(tk),
+    }));
+  }, [template, liveUsedTokens]);
 
   const paletteItems = useMemo(() => {
     const items: Array<{ token: string; description: string; group: string }> = [
@@ -464,9 +830,28 @@ export function TemplateCanvasEditorDialog({
     return Array.from(map.entries());
   }, [paletteItems]);
 
-  const dirtyCount = Object.keys(edits).length;
+  const activeTemplateMeta =
+    loadedTemplate?.id === template?.id ? loadedTemplate : template;
+  const activeSurveyEvidence = useMemo(
+    () =>
+      surveyEvidenceEdit ??
+      normalizeSurveyEvidenceSettings(activeTemplateMeta?.manifest?.surveyEvidence),
+    [surveyEvidenceEdit, activeTemplateMeta]
+  );
+
+  const dirtyCount =
+    Object.keys(edits).length +
+    Object.keys(imageEdits).length +
+    Object.keys(tableEdits).length +
+    (marginEdit ? 1 : 0) +
+    (surveyEvidenceEdit ? 1 : 0);
+
   const selectedOrig = selectedParaIndex !== null ? origMap[selectedParaIndex] ?? null : null;
   const selectedState = selectedOrig ? getParaState(selectedOrig) : null;
+  const selectedImgOrig = selectedImageId ? origImgMap[selectedImageId] ?? null : null;
+  const selectedImgState = selectedImgOrig ? getImageState(selectedImgOrig) : null;
+  const activeTableState = selectedTableCtx ? getTableState(selectedTableCtx.tableIndex) : null;
+  const activeMargins = getActiveMargins();
 
   const fontChoices = useMemo(() => {
     const set = new Set(FONT_OPTIONS);
@@ -475,48 +860,112 @@ export function TemplateCanvasEditorDialog({
     return Array.from(set);
   }, [selectedState, model]);
 
+  function buildCanvasPatchPayload(): CanvasDocumentPatchPayload {
+    return {
+      paragraphs: Object.values(edits).map((st) => ({
+        paraIndex: st.paraIndex,
+        text: st.text,
+        align: st.align,
+        bold: st.bold,
+        italic: st.italic,
+        underline: st.underline,
+        fontSizePt: st.fontSizePt,
+        fontFamily: st.fontFamily,
+        spaceBeforePt: st.spaceBeforePt,
+        spaceAfterPt: st.spaceAfterPt,
+        lineHeightRatio: st.lineHeightRatio,
+        indentLeftPx: st.indentLeftPx,
+        indentFirstLinePx: st.indentFirstLinePx,
+      })),
+      images: Object.values(imageEdits),
+      tables: Object.values(tableEdits).map((t) => ({
+        tableIndex: t.tableIndex,
+        colWidths: t.colWidths,
+        rowHeightsPx: Object.entries(t.rowHeightsPx).map(([rIdx, heightPx]) => ({
+          rowIndex: Number(rIdx),
+          heightPx,
+        })),
+      })),
+      pageMargin: marginEdit ?? undefined,
+    };
+  }
+
+  async function submitCanvasUpdate(opts: {
+    saveMode: "overwrite" | "newVersion";
+    surveyEvidence?: SurveyEvidenceSettings;
+    rebuildSurveyPrototype?: boolean;
+    successMessage?: string;
+  }) {
+    if (!template) return;
+    const payload = buildCanvasPatchPayload();
+    const res = await fetch("/api/templates/canvas", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: template.id,
+        saveMode: opts.saveMode,
+        edits: payload,
+        surveyEvidence: opts.surveyEvidence,
+        rebuildSurveyPrototype: opts.rebuildSurveyPrototype,
+      }),
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      template?: DocTemplateVersion;
+      model?: CanvasDocumentModel;
+    };
+    if (!res.ok || !json.ok || !json.template) {
+      throw new Error(json.error || "Gagal menyimpan perubahan canvas.");
+    }
+
+    if (json.model) setModel(json.model);
+    setLoadedTemplate(json.template);
+    setEdits({});
+    setImageEdits({});
+    setTableEdits({});
+    setMarginEdit(null);
+    setSurveyEvidenceEdit(null);
+    toast.success(
+      opts.successMessage ??
+        (opts.saveMode === "newVersion"
+          ? `Disimpan sebagai versi baru v${json.template.version} (${json.template.tokens.length} token terdeteksi).`
+          : `Template v${json.template.version} berhasil diperbarui (${json.template.tokens.length} token terdeteksi).`)
+    );
+    await onSaved(json.template);
+  }
+
   async function handleSave(saveMode: "overwrite" | "newVersion") {
     if (!template) return;
-    const patches: CanvasParagraphPatch[] = Object.values(edits).map((st) => ({
-      paraIndex: st.paraIndex,
-      text: st.text,
-      align: st.align,
-      bold: st.bold,
-      italic: st.italic,
-      underline: st.underline,
-      fontSizePt: st.fontSizePt,
-      fontFamily: st.fontFamily,
-    }));
-
     setSavingMode(saveMode);
     try {
-      const res = await fetch("/api/templates/canvas", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: template.id, saveMode, patches }),
+      await submitCanvasUpdate({
+        saveMode,
+        surveyEvidence: surveyEvidenceEdit ?? undefined,
+        rebuildSurveyPrototype:
+          template.docType === "ba-survei" && Boolean(surveyEvidenceEdit),
       });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        template?: DocTemplateVersion;
-        model?: CanvasDocumentModel;
-      };
-      if (!res.ok || !json.ok || !json.template) {
-        throw new Error(json.error || "Gagal menyimpan perubahan canvas.");
-      }
-
-      if (json.model) setModel(json.model);
-      setEdits({});
-      toast.success(
-        saveMode === "newVersion"
-          ? `Disimpan sebagai versi baru v${json.template.version} (${json.template.tokens.length} token terdeteksi).`
-          : `Template v${json.template.version} berhasil diperbarui (${json.template.tokens.length} token terdeteksi).`
-      );
-      await onSaved(json.template);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal menyimpan template.");
     } finally {
       setSavingMode(null);
+    }
+  }
+
+  async function handleApplySurveyEvidence() {
+    if (!template || template.docType !== "ba-survei") return;
+    setApplyingEvidence(true);
+    try {
+      await submitCanvasUpdate({
+        saveMode: "overwrite",
+        surveyEvidence: activeSurveyEvidence,
+        rebuildSurveyPrototype: true,
+        successMessage: "Simulasi & pengaturan Evidence BA Survei diperbarui di Canvas.",
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menerapkan setting Evidence.");
+    } finally {
+      setApplyingEvidence(false);
     }
   }
 
@@ -536,6 +985,62 @@ export function TemplateCanvasEditorDialog({
     return { borderTop: top, borderBottom: bottom, borderLeft: left, borderRight: right };
   }
 
+  function renderSelectableImage(origImg: CanvasImageItem) {
+    const st = getImageState(origImg);
+    const isSel = selectedImageId === origImg.id;
+    const isEdited = Boolean(imageEdits[origImg.id]);
+
+    return (
+      <div
+        key={origImg.id}
+        role="button"
+        tabIndex={0}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleSelectImage(origImg.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleSelectImage(origImg.id);
+          }
+        }}
+        className={`group relative inline-block cursor-pointer select-none transition-shadow ${
+          isSel
+            ? "ring-2 ring-sky-500 ring-offset-1"
+            : isEdited
+              ? "ring-1 ring-amber-400"
+              : "hover:ring-1 hover:ring-sky-400/70"
+        }`}
+        style={{ width: `${st.widthPx}px`, height: `${st.heightPx}px` }}
+        title={`Klik untuk atur ukuran gambar (${pxToCm(st.widthPx)} × ${pxToCm(st.heightPx)} cm)`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={origImg.dataUrl}
+          alt="Elemen visual Word"
+          draggable={false}
+          className="h-full w-full object-contain"
+        />
+
+        {isSel && (
+          <>
+            <span className="pointer-events-none absolute -top-5 left-0 rounded bg-sky-600 px-1.5 py-0.5 font-mono text-[9px] whitespace-nowrap text-white shadow">
+              {pxToCm(st.widthPx)} × {pxToCm(st.heightPx)} cm ({pxToIn(st.widthPx)}&quot;)
+            </span>
+            <button
+              type="button"
+              onPointerDown={(e) => startImageCornerDrag(e, origImg)}
+              className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-xs border border-white bg-sky-600 shadow"
+              title="Seret untuk mengubah ukuran gambar"
+              aria-label="Ubah ukuran gambar"
+            />
+          </>
+        )}
+      </div>
+    );
+  }
+
   function renderEditableParagraph(orig: CanvasParagraphItem) {
     const st = getParaState(orig);
     const isSelected = selectedParaIndex === orig.paraIndex;
@@ -548,11 +1053,11 @@ export function TemplateCanvasEditorDialog({
       st.align === "both" ? "justify" : st.align;
 
     const paraBoxStyle = {
-      marginTop: `${orig.spaceBeforePt}pt`,
-      marginBottom: `${orig.spaceAfterPt}pt`,
-      paddingLeft: orig.indentLeftPx > 0 ? `${orig.indentLeftPx}px` : undefined,
-      textIndent: orig.indentFirstLinePx > 0 ? `${orig.indentFirstLinePx}px` : undefined,
-      lineHeight: orig.lineHeightRatio || 1.15,
+      marginTop: `${st.spaceBeforePt}pt`,
+      marginBottom: `${st.spaceAfterPt}pt`,
+      paddingLeft: st.indentLeftPx > 0 ? `${st.indentLeftPx}px` : undefined,
+      textIndent: st.indentFirstLinePx > 0 ? `${st.indentFirstLinePx}px` : undefined,
+      lineHeight: st.lineHeightRatio || 1.15,
       textAlign: textAlignCss,
       fontFamily: resolveCssFontFamily(st.fontFamily),
       fontSize: `${st.fontSizePt}pt`,
@@ -571,26 +1076,36 @@ export function TemplateCanvasEditorDialog({
           {orig.hasHorizontalRule && (
             <div className="my-1.5 border-b-[1.5px] border-zinc-900" />
           )}
-          {orig.imageItems.length > 0 && (
-            <div className="my-1 flex flex-wrap items-center justify-center gap-2">
-              {orig.imageItems.map((img, idx) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={idx}
-                  src={img.dataUrl}
-                  alt="Elemen visual Word"
-                  style={{ width: `${img.widthPx}px`, height: `${img.heightPx}px` }}
-                  className="max-w-full object-contain"
-                />
-              ))}
-            </div>
-          )}
+          {orig.imageItems.length > 0 && (() => {
+            const imgAlign = getImageState(orig.imageItems[0]).align ?? "center";
+            const justifyCls =
+              imgAlign === "left"
+                ? "justify-start"
+                : imgAlign === "right"
+                  ? "justify-end"
+                  : "justify-center";
+            return (
+              <div className={`my-1 flex flex-wrap items-center gap-2 ${justifyCls}`}>
+                {orig.imageItems.map((img) => renderSelectableImage(img))}
+              </div>
+            );
+          })()}
         </div>
       );
     }
 
+    const syncTextareaSelection = (el: HTMLTextAreaElement) => {
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      cursorSelectionRef.current = { start, end };
+      setSelectedSnippet(el.value.slice(start, end));
+    };
+
     return (
-      <div key={orig.paraIndex} style={{ marginTop: paraBoxStyle.marginTop, marginBottom: paraBoxStyle.marginBottom }}>
+      <div
+        key={orig.paraIndex}
+        style={{ marginTop: paraBoxStyle.marginTop, marginBottom: paraBoxStyle.marginBottom }}
+      >
         {orig.hasPageBreak && (
           <div className="my-4 flex items-center gap-2 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
             <span className="h-px flex-1 border-t border-dashed border-zinc-300" />
@@ -612,15 +1127,12 @@ export function TemplateCanvasEditorDialog({
                   start: e.target.selectionStart ?? nextVal.length,
                   end: e.target.selectionEnd ?? nextVal.length,
                 };
+                setSelectedSnippet("");
                 updateSelectedPatch((prev) => ({ ...prev, text: nextVal }));
               }}
-              onSelect={(e) => {
-                const target = e.currentTarget;
-                cursorSelectionRef.current = {
-                  start: target.selectionStart ?? 0,
-                  end: target.selectionEnd ?? 0,
-                };
-              }}
+              onSelect={(e) => syncTextareaSelection(e.currentTarget)}
+              onClick={(e) => syncTextareaSelection(e.currentTarget)}
+              onKeyUp={(e) => syncTextareaSelection(e.currentTarget)}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -732,9 +1244,11 @@ export function TemplateCanvasEditorDialog({
     );
   }
 
+  let runningTableCounter = 0;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[92vh] max-w-[97vw] flex-col gap-3 sm:max-w-7xl">
+      <DialogContent className="flex h-[93vh] max-w-[97vw] flex-col gap-3 sm:max-w-7xl">
         <DialogHeader className="shrink-0 space-y-2 pb-1">
           <div className="flex flex-wrap items-start justify-between gap-3 pr-8">
             <div className="space-y-0.5">
@@ -750,12 +1264,12 @@ export function TemplateCanvasEditorDialog({
                 )}
                 {dirtyCount > 0 && (
                   <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">
-                    {dirtyCount} blok diubah
+                    {dirtyCount} perubahan
                   </Badge>
                 )}
               </div>
               <DialogDescription className="text-xs">
-                Skala kertas, margin, font, ukuran, border, dan penomoran disesuaikan langsung dengan dokumen Word agar sesuai hasil Preview PDF.
+                Klik teks/sel, gambar/logo, atau garis kolom tabel di kertas untuk memetakan {"{{token}}"} dan mengatur ukurannya langsung sesuai pratinjau Word.
               </DialogDescription>
             </div>
 
@@ -834,174 +1348,505 @@ export function TemplateCanvasEditorDialog({
             </div>
           </div>
 
-          {/* Formatting & Layout Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-1.5 text-xs">
-            {selectedState ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 font-medium text-muted-foreground">
-                  Blok #{selectedState.paraIndex + 1}:
-                </span>
-                {(
-                  [
-                    ["left", AlignLeft, "Rata kiri"],
-                    ["center", AlignCenter, "Rata tengah"],
-                    ["right", AlignRight, "Rata kanan"],
-                    ["both", AlignJustify, "Rata kiri-kanan"],
-                  ] as const
-                ).map(([al, Icon, title]) => (
+          {/* Toolbar Kontekstual: Gambar / Paragraf + Tabel / Global */}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-1.5 text-xs">
+              {selectedImgState ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400">
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    {selectedImgState.orig.targetPart === "header" ? "Logo Header" : "Gambar Body"}
+                  </span>
+                  <label className="flex items-center gap-1 text-[11px]">
+                    <span className="text-muted-foreground">Lebar (cm):</span>
+                    <Input
+                      type="number"
+                      step={0.1}
+                      min={0.6}
+                      max={20}
+                      value={pxToCm(selectedImgState.widthPx)}
+                      onChange={(e) => {
+                        const cm = Number(e.target.value);
+                        if (!Number.isFinite(cm) || cm <= 0) return;
+                        const nextW = Math.max(24, Math.min(720, Math.round(cmToPx(cm))));
+                        const aspect =
+                          selectedImgState.orig.widthPx /
+                          Math.max(1, selectedImgState.orig.heightPx);
+                        updateImagePatch(selectedImgState.id, {
+                          widthPx: nextW,
+                          heightPx: lockAspect ? Math.round(nextW / aspect) : selectedImgState.heightPx,
+                        });
+                      }}
+                      className="h-7 w-16 px-1.5 text-xs tabular-nums"
+                    />
+                  </label>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    ({pxToIn(selectedImgState.widthPx)}&quot;)
+                  </span>
+                  <label className="flex items-center gap-1 text-[11px]">
+                    <span className="text-muted-foreground">Tinggi (cm):</span>
+                    <Input
+                      type="number"
+                      step={0.1}
+                      min={0.5}
+                      max={26}
+                      value={pxToCm(selectedImgState.heightPx)}
+                      onChange={(e) => {
+                        const cm = Number(e.target.value);
+                        if (!Number.isFinite(cm) || cm <= 0) return;
+                        const nextH = Math.max(16, Math.min(950, Math.round(cmToPx(cm))));
+                        const aspect =
+                          selectedImgState.orig.widthPx /
+                          Math.max(1, selectedImgState.orig.heightPx);
+                        updateImagePatch(selectedImgState.id, {
+                          widthPx: lockAspect ? Math.round(nextH * aspect) : selectedImgState.widthPx,
+                          heightPx: nextH,
+                        });
+                      }}
+                      className="h-7 w-16 px-1.5 text-xs tabular-nums"
+                    />
+                  </label>
                   <Button
-                    key={al}
+                    type="button"
+                    variant={lockAspect ? "secondary" : "ghost"}
+                    size="sm"
+                    onClick={() => setLockAspect((v) => !v)}
+                    className="h-7 px-2 text-xs"
+                    title="Kunci proporsi lebar/tinggi"
+                  >
+                    {lockAspect ? (
+                      <Lock className="mr-1 h-3 w-3" />
+                    ) : (
+                      <Unlock className="mr-1 h-3 w-3" />
+                    )}
+                    Proporsi
+                  </Button>
+                  <div className="flex items-center gap-0.5 border-l pl-2">
+                    {(
+                      [
+                        ["left", AlignLeft, "Posisi Kiri"],
+                        ["center", AlignCenter, "Posisi Tengah"],
+                        ["right", AlignRight, "Posisi Kanan"],
+                      ] as const
+                    ).map(([al, Icon, title]) => (
+                      <Button
+                        key={al}
+                        type="button"
+                        size="icon"
+                        variant={selectedImgState.align === al ? "default" : "ghost"}
+                        onClick={() => updateImagePatch(selectedImgState.id, { align: al })}
+                        className="h-7 w-7"
+                        title={title}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </Button>
+                    ))}
+                  </div>
+                  {template?.docType === "ba-survei" &&
+                    selectedImgState.orig.targetPart === "body" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const wIn = Math.max(
+                            1.0,
+                            Math.min(7.2, Math.round((selectedImgState.widthPx / 96) * 100) / 100)
+                          );
+                          setSurveyEvidenceEdit({
+                            ...activeSurveyEvidence,
+                            photoWidthIn: wIn,
+                            photoAlign: selectedImgState.align ?? activeSurveyEvidence.photoAlign,
+                          });
+                          setSidebarTab("evidence");
+                          toast.info(
+                            `Ukuran gambar (${wIn.toFixed(2)}") disalin ke Setting Evidence. Klik Terapkan untuk menyamakan seluruh foto.`
+                          );
+                        }}
+                        className="h-7 px-2 text-xs"
+                      >
+                        <SlidersHorizontal className="mr-1 h-3 w-3" />
+                        Set Default Evidence
+                      </Button>
+                    )}
+                  {imageEdits[selectedImgState.id] && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setImageEdits((prev) => {
+                          const next = { ...prev };
+                          delete next[selectedImgState.id];
+                          return next;
+                        })
+                      }
+                      className="h-7 px-2 text-xs text-muted-foreground"
+                    >
+                      <RotateCcw className="mr-1 h-3 w-3" />
+                      Reset Gambar
+                    </Button>
+                  )}
+                </div>
+              ) : selectedState ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-0.5 font-medium text-muted-foreground">
+                    Blok #{selectedState.paraIndex + 1}
+                  </span>
+                  {(
+                    [
+                      ["left", AlignLeft, "Rata kiri"],
+                      ["center", AlignCenter, "Rata tengah"],
+                      ["right", AlignRight, "Rata kanan"],
+                      ["both", AlignJustify, "Rata kiri-kanan"],
+                    ] as const
+                  ).map(([al, Icon, title]) => (
+                    <Button
+                      key={al}
+                      type="button"
+                      size="icon"
+                      variant={selectedState.align === al ? "default" : "ghost"}
+                      onClick={() => updateSelectedPatch((prev) => ({ ...prev, align: al }))}
+                      className="h-7 w-7"
+                      title={title}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </Button>
+                  ))}
+
+                  <span className="mx-0.5 h-4 w-px bg-border" />
+
+                  <Button
                     type="button"
                     size="icon"
-                    variant={selectedState.align === al ? "default" : "ghost"}
-                    onClick={() => updateSelectedPatch((prev) => ({ ...prev, align: al }))}
+                    variant={selectedState.bold ? "default" : "ghost"}
+                    onClick={() =>
+                      updateSelectedPatch((prev) => ({ ...prev, bold: !prev.bold }))
+                    }
                     className="h-7 w-7"
-                    title={title}
+                    title="Tebal (Bold)"
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Bold className="h-3.5 w-3.5" />
                   </Button>
-                ))}
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant={selectedState.italic ? "default" : "ghost"}
+                    onClick={() =>
+                      updateSelectedPatch((prev) => ({ ...prev, italic: !prev.italic }))
+                    }
+                    className="h-7 w-7"
+                    title="Miring (Italic)"
+                  >
+                    <Italic className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant={selectedState.underline ? "default" : "ghost"}
+                    onClick={() =>
+                      updateSelectedPatch((prev) => ({ ...prev, underline: !prev.underline }))
+                    }
+                    className="h-7 w-7"
+                    title="Garis bawah (Underline)"
+                  >
+                    <Underline className="h-3.5 w-3.5" />
+                  </Button>
 
-                <span className="mx-1 h-4 w-px bg-border" />
+                  <Select
+                    value={selectedState.fontFamily}
+                    onValueChange={(v) => {
+                      if (v) updateSelectedPatch((prev) => ({ ...prev, fontFamily: String(v) }));
+                    }}
+                  >
+                    <SelectTrigger className="h-7 w-32 text-xs" aria-label="Jenis font">
+                      <SelectValue>{selectedState.fontFamily}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {fontChoices.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {f}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  <Select
+                    value={String(selectedState.fontSizePt)}
+                    onValueChange={(v) => {
+                      const num = Number(v || 11);
+                      if (Number.isFinite(num)) {
+                        updateSelectedPatch((prev) => ({ ...prev, fontSizePt: num }));
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="h-7 w-20 text-xs" aria-label="Ukuran huruf">
+                      <SelectValue>{selectedState.fontSizePt} pt</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from(
+                        new Set([8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, selectedState.fontSizePt])
+                      )
+                        .sort((a, b) => a - b)
+                        .map((pt) => (
+                          <SelectItem key={pt} value={String(pt)}>
+                            {pt} pt
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+
+                  {/* Spasi baris & paragraf */}
+                  <div className="flex items-center gap-1 border-l pl-1.5 text-[11px]">
+                    <span className="text-muted-foreground">Spasi:</span>
+                    <Input
+                      type="number"
+                      step={2}
+                      min={0}
+                      max={48}
+                      value={selectedState.spaceBeforePt}
+                      onChange={(e) => {
+                        const v = Math.max(0, Number(e.target.value || 0));
+                        updateSelectedPatch((prev) => ({ ...prev, spaceBeforePt: v }));
+                      }}
+                      className="h-7 w-13 px-1 text-xs tabular-nums"
+                      title="Spasi sebelum paragraf (pt)"
+                    />
+                    <span className="text-muted-foreground">/</span>
+                    <Input
+                      type="number"
+                      step={2}
+                      min={0}
+                      max={48}
+                      value={selectedState.spaceAfterPt}
+                      onChange={(e) => {
+                        const v = Math.max(0, Number(e.target.value || 0));
+                        updateSelectedPatch((prev) => ({ ...prev, spaceAfterPt: v }));
+                      }}
+                      className="h-7 w-13 px-1 text-xs tabular-nums"
+                      title="Spasi sesudah paragraf (pt)"
+                    />
+                    <span className="text-muted-foreground">pt</span>
+                  </div>
+
+                  {/* Lebar kolom & tinggi baris jika di dalam tabel */}
+                  {selectedTableCtx && activeTableState && (
+                    <div className="flex items-center gap-1.5 border-l pl-1.5 text-[11px]">
+                      <span className="font-medium text-sky-700 dark:text-sky-400">
+                        Kol {selectedTableCtx.colIndex + 1}:
+                      </span>
+                      <Input
+                        type="number"
+                        step={0.2}
+                        min={0.5}
+                        max={20}
+                        value={dxaToCm(activeTableState.colWidths[selectedTableCtx.colIndex] ?? 2000)}
+                        onChange={(e) => {
+                          const cm = Number(e.target.value);
+                          if (!Number.isFinite(cm) || cm < 0.5) return;
+                          const nextDxa = Math.max(280, cmToDxa(cm));
+                          const curCols = [...activeTableState.colWidths];
+                          curCols[selectedTableCtx.colIndex] = nextDxa;
+                          setTableEdits((prev) => ({
+                            ...prev,
+                            [selectedTableCtx.tableIndex]: {
+                              ...activeTableState,
+                              colWidths: curCols,
+                            },
+                          }));
+                        }}
+                        className="h-7 w-15 px-1 text-xs tabular-nums"
+                        title="Lebar kolom aktif (cm)"
+                      />
+                      <span className="text-muted-foreground">cm</span>
+
+                      <span className="ml-1 font-medium text-muted-foreground">Tinggi:</span>
+                      <Input
+                        type="number"
+                        step={2}
+                        min={12}
+                        max={400}
+                        value={Math.round(
+                          activeTableState.rowHeightsPx[selectedTableCtx.rowIndex] ??
+                            tableList[selectedTableCtx.tableIndex]?.rows[selectedTableCtx.rowIndex]
+                              ?.minHeightPx ??
+                            20
+                        )}
+                        onChange={(e) => {
+                          const px = Math.max(12, Math.min(400, Number(e.target.value || 20)));
+                          setTableEdits((prev) => ({
+                            ...prev,
+                            [selectedTableCtx.tableIndex]: {
+                              ...activeTableState,
+                              rowHeightsPx: {
+                                ...activeTableState.rowHeightsPx,
+                                [selectedTableCtx.rowIndex]: px,
+                              },
+                            },
+                          }));
+                        }}
+                        className="h-7 w-14 px-1 text-xs tabular-nums"
+                        title="Tinggi baris aktif (px)"
+                      />
+                      <span className="text-muted-foreground">px</span>
+                    </div>
+                  )}
+
+                  {edits[selectedState.paraIndex] && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setEdits((prev) => {
+                          const next = { ...prev };
+                          delete next[selectedState.paraIndex];
+                          return next;
+                        })
+                      }
+                      className="h-7 px-2 text-xs text-muted-foreground"
+                    >
+                      <RotateCcw className="mr-1 h-3 w-3" />
+                      Reset
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <span className="text-muted-foreground">
+                  Klik teks/sel tabel, logo header, atau gambar di kertas untuk mengedit &amp; mengatur ukurannya.
+                </span>
+              )}
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant={showMarginPanel ? "secondary" : "ghost"}
+                  size="sm"
+                  onClick={() => setShowMarginPanel((v) => !v)}
+                  className="h-7 px-2 text-xs"
+                  title="Atur margin halaman (Atas, Kanan, Bawah, Kiri)"
+                >
+                  <Ruler className="mr-1 h-3.5 w-3.5" />
+                  Margin
+                </Button>
 
                 <Button
                   type="button"
-                  size="icon"
-                  variant={selectedState.bold ? "default" : "ghost"}
-                  onClick={() =>
-                    updateSelectedPatch((prev) => ({ ...prev, bold: !prev.bold }))
-                  }
-                  className="h-7 w-7"
-                  title="Tebal (Bold)"
+                  variant={showTableGuides ? "secondary" : "ghost"}
+                  size="sm"
+                  onClick={() => setShowTableGuides((v) => !v)}
+                  className="h-7 px-2 text-xs"
+                  title="Tampilkan/sembunyikan garis bantu sel tanpa border"
                 >
-                  <Bold className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant={selectedState.italic ? "default" : "ghost"}
-                  onClick={() =>
-                    updateSelectedPatch((prev) => ({ ...prev, italic: !prev.italic }))
-                  }
-                  className="h-7 w-7"
-                  title="Miring (Italic)"
-                >
-                  <Italic className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant={selectedState.underline ? "default" : "ghost"}
-                  onClick={() =>
-                    updateSelectedPatch((prev) => ({ ...prev, underline: !prev.underline }))
-                  }
-                  className="h-7 w-7"
-                  title="Garis bawah (Underline)"
-                >
-                  <Underline className="h-3.5 w-3.5" />
+                  <Grid2x2 className="mr-1 h-3.5 w-3.5" />
+                  Garis Bantu
                 </Button>
 
                 <Select
-                  value={selectedState.fontFamily}
-                  onValueChange={(v) => {
-                    if (v) updateSelectedPatch((prev) => ({ ...prev, fontFamily: String(v) }));
-                  }}
+                  value={String(zoomPct)}
+                  onValueChange={(v) => setZoomPct(Number(v || 100))}
                 >
-                  <SelectTrigger className="ml-1 h-7 w-36 text-xs" aria-label="Jenis font">
-                    <SelectValue>{selectedState.fontFamily}</SelectValue>
+                  <SelectTrigger className="h-7 w-19 text-xs" aria-label="Zoom canvas">
+                    <SelectValue>{zoomPct}%</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    {fontChoices.map((f) => (
-                      <SelectItem key={f} value={f}>
-                        {f}
+                    {[75, 85, 100].map((z) => (
+                      <SelectItem key={z} value={String(z)}>
+                        {z}%
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
 
-                <Select
-                  value={String(selectedState.fontSizePt)}
-                  onValueChange={(v) => {
-                    const num = Number(v || 11);
-                    if (Number.isFinite(num)) {
-                      updateSelectedPatch((prev) => ({ ...prev, fontSizePt: num }));
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-7 w-20 text-xs" aria-label="Ukuran huruf">
-                    <SelectValue>{selectedState.fontSizePt} pt</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Array.from(
-                      new Set([8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, selectedState.fontSizePt])
-                    )
-                      .sort((a, b) => a - b)
-                      .map((pt) => (
-                        <SelectItem key={pt} value={String(pt)}>
-                          {pt} pt
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
+            {showMarginPanel && model && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-semibold">Margin Halaman (cm):</span>
+                  {(
+                    [
+                      ["marginTopPx", "Atas"],
+                      ["marginRightPx", "Kanan"],
+                      ["marginBottomPx", "Bawah"],
+                      ["marginLeftPx", "Kiri"],
+                    ] as const
+                  ).map(([key, lbl]) => (
+                    <label key={key} className="flex items-center gap-1">
+                      <span className="text-muted-foreground">{lbl}:</span>
+                      <Input
+                        type="number"
+                        step={0.1}
+                        min={0.4}
+                        max={6}
+                        value={pxToCm(activeMargins[key])}
+                        onChange={(e) => {
+                          const cm = Number(e.target.value);
+                          if (!Number.isFinite(cm) || cm < 0.4) return;
+                          setMarginEdit({
+                            ...activeMargins,
+                            [key]: cmToPx(cm),
+                          });
+                        }}
+                        className="h-7 w-16 px-1.5 text-xs tabular-nums"
+                      />
+                    </label>
+                  ))}
+                </div>
 
-                {edits[selectedState.paraIndex] && (
+                <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    onClick={() =>
-                      setEdits((prev) => {
-                        const next = { ...prev };
-                        delete next[selectedState.paraIndex];
-                        return next;
-                      })
-                    }
-                    className="ml-1 h-7 px-2 text-xs text-muted-foreground"
+                    onClick={() => {
+                      const p = cmToPx(2.54);
+                      setMarginEdit({
+                        marginTopPx: p,
+                        marginRightPx: p,
+                        marginBottomPx: p,
+                        marginLeftPx: p,
+                      });
+                    }}
+                    className="h-7 px-2 text-xs"
                   >
-                    <RotateCcw className="mr-1 h-3 w-3" />
-                    Reset
+                    Normal (2,54 cm)
                   </Button>
-                )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const p = cmToPx(1.27);
+                      setMarginEdit({
+                        marginTopPx: p,
+                        marginRightPx: p,
+                        marginBottomPx: p,
+                        marginLeftPx: p,
+                      });
+                    }}
+                    className="h-7 px-2 text-xs"
+                  >
+                    Sempit (1,27 cm)
+                  </Button>
+                  {marginEdit && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setMarginEdit(null)}
+                      className="h-7 px-2 text-xs text-muted-foreground"
+                    >
+                      Reset
+                    </Button>
+                  )}
+                </div>
               </div>
-            ) : (
-              <span className="text-muted-foreground">
-                Klik paragraf atau sel di atas kertas A4 untuk mengedit teks, font, ukuran, gaya, atau menyisipkan token.
-              </span>
             )}
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant={showTableGuides ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setShowTableGuides((v) => !v)}
-                className="h-7 px-2 text-xs"
-                title="Tampilkan/sembunyikan garis bantu pada sel tabel tanpa border"
-              >
-                <Grid2x2 className="mr-1 h-3.5 w-3.5" />
-                Garis Bantu
-              </Button>
-
-              <Select
-                value={String(zoomPct)}
-                onValueChange={(v) => setZoomPct(Number(v || 100))}
-              >
-                <SelectTrigger className="h-7 w-20 text-xs" aria-label="Zoom canvas">
-                  <SelectValue>{zoomPct}%</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {[75, 85, 100].map((z) => (
-                    <SelectItem key={z} value={String(z)}>
-                      {z}%
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
           </div>
         </DialogHeader>
 
-        {/* Area Split: Kertas Canvas Word-Faithful (Kiri) + Palet Token (Kanan) */}
+        {/* Area Split: Kertas Canvas Word-Faithful + Panel Pemetaan & Struktur */}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">
           <div className="min-h-0 flex-1 overflow-auto rounded-lg border bg-zinc-200/70 p-4 sm:p-6 dark:bg-zinc-900">
             {loading && !model ? (
@@ -1019,54 +1864,54 @@ export function TemplateCanvasEditorDialog({
                 style={{
                   width: `${model.page.widthPx}px`,
                   minHeight: `${model.page.heightPx}px`,
-                  paddingTop: `${model.page.marginTopPx}px`,
-                  paddingRight: `${model.page.marginRightPx}px`,
-                  paddingBottom: `${model.page.marginBottomPx}px`,
-                  paddingLeft: `${model.page.marginLeftPx}px`,
+                  paddingTop: `${activeMargins.marginTopPx}px`,
+                  paddingRight: `${activeMargins.marginRightPx}px`,
+                  paddingBottom: `${activeMargins.marginBottomPx}px`,
+                  paddingLeft: `${activeMargins.marginLeftPx}px`,
                   fontFamily: resolveCssFontFamily(model.page.defaultFontFamily),
                   fontSize: `${model.page.defaultFontSizePt}pt`,
                   lineHeight: model.page.defaultLineHeight || 1.15,
                   zoom: zoomPct / 100,
                 }}
+                onClick={() => {
+                  // Tetap biarkan klik area kosong tidak mereset
+                }}
               >
-                {/* Header Dokumen Word (jika section memiliki headerReference) */}
+                {/* Header Dokumen Word dengan resize logo interaktif */}
                 {model.headerItems.length > 0 && (
                   <div
                     className="relative flex w-full items-center justify-between"
                     style={{
-                      marginTop: `${Math.max(-Math.round(model.page.marginTopPx * 0.65), model.page.headerOffsetPx - model.page.marginTopPx)}px`,
+                      marginTop: `${Math.max(-Math.round(activeMargins.marginTopPx * 0.65), model.page.headerOffsetPx - activeMargins.marginTopPx)}px`,
                       marginBottom: "14px",
-                      minHeight: `${Math.max(...model.headerItems.map((h) => h.heightPx), 36)}px`,
+                      minHeight: `${Math.max(
+                        ...model.headerItems.map((h) => getImageState(h).heightPx),
+                        36
+                      )}px`,
                     }}
                   >
                     {(() => {
-                      const leftLogos = model.headerItems.filter((h) => h.align !== "right");
-                      const rightLogos = model.headerItems.filter((h) => h.align === "right");
+                      const leftLogos = model.headerItems.filter(
+                        (h) => getImageState(h).align === "left"
+                      );
+                      const centerLogos = model.headerItems.filter(
+                        (h) => getImageState(h).align === "center"
+                      );
+                      const rightLogos = model.headerItems.filter(
+                        (h) => getImageState(h).align === "right"
+                      );
                       return (
                         <>
                           <div className="flex items-center gap-3">
-                            {leftLogos.map((h, idx) => (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                key={idx}
-                                src={h.dataUrl}
-                                alt="Logo header kiri"
-                                style={{ width: `${h.widthPx}px`, height: `${h.heightPx}px` }}
-                                className="object-contain"
-                              />
-                            ))}
+                            {leftLogos.map((h) => renderSelectableImage(h))}
                           </div>
+                          {centerLogos.length > 0 && (
+                            <div className="flex items-center gap-3">
+                              {centerLogos.map((h) => renderSelectableImage(h))}
+                            </div>
+                          )}
                           <div className="flex items-center gap-3">
-                            {rightLogos.map((h, idx) => (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                key={idx}
-                                src={h.dataUrl}
-                                alt="Logo header kanan"
-                                style={{ width: `${h.widthPx}px`, height: `${h.heightPx}px` }}
-                                className="object-contain"
-                              />
-                            ))}
+                            {rightLogos.map((h) => renderSelectableImage(h))}
                           </div>
                         </>
                       );
@@ -1079,186 +1924,457 @@ export function TemplateCanvasEditorDialog({
                     return renderEditableParagraph(block.paragraph);
                   }
 
-                  const totalW = block.colWidths.reduce((a, b) => a + b, 0) || 1;
+                  const tIdx = runningTableCounter++;
+                  const tState = getTableState(tIdx);
+                  const activeCols =
+                    tState.colWidths.length > 0 ? tState.colWidths : block.colWidths;
+                  const totalDxa = activeCols.reduce((a, b) => a + b, 0) || 1;
+                  const computedTotalWidthPx = Math.round((totalDxa / 15) * 10) / 10;
+                  const isTableActive = selectedTableCtx?.tableIndex === tIdx;
+
                   return (
-                    <table
+                    <div
                       key={`tbl-${bIdx}`}
-                      className="border-collapse"
-                      style={{
-                        width: `${Math.min(
-                          block.totalWidthPx,
-                          model.page.widthPx - model.page.marginLeftPx - model.page.marginRightPx + 30
-                        )}px`,
-                        maxWidth: "100%",
-                        tableLayout: "fixed",
-                      }}
+                      className={`relative ${
+                        isTableActive ? "outline outline-1 outline-sky-400/70" : ""
+                      }`}
                     >
-                      {block.colWidths.length > 0 && (
-                        <colgroup>
-                          {block.colWidths.map((w, ci) => (
-                            <col
-                              key={ci}
-                              style={{ width: `${((w / totalW) * 100).toFixed(2)}%` }}
-                            />
-                          ))}
-                        </colgroup>
-                      )}
-                      <tbody>
-                        {block.rows.map((row, rIdx) => (
-                          <tr
-                            key={rIdx}
-                            style={
-                              row.minHeightPx ? { height: `${row.minHeightPx}px` } : undefined
-                            }
-                          >
-                            {row.cells.map((cell, cIdx) => {
-                              const borderStyles = getCellBorderStyle(
-                                block.borders,
-                                rIdx,
-                                block.rows.length,
-                                cIdx,
-                                row.cells.length
-                              );
-                              return (
-                                <td
-                                  key={cIdx}
-                                  colSpan={cell.gridSpan > 1 ? cell.gridSpan : undefined}
-                                  style={{
-                                    ...borderStyles,
-                                    verticalAlign: cell.vAlign ?? "top",
-                                    backgroundColor: cell.shadingFill
-                                      ? `#${cell.shadingFill}`
-                                      : undefined,
-                                    paddingTop: `${cell.paddingTopPx}px`,
-                                    paddingRight: `${cell.paddingRightPx}px`,
-                                    paddingBottom: `${cell.paddingBottomPx}px`,
-                                    paddingLeft: `${cell.paddingLeftPx}px`,
-                                  }}
-                                >
-                                  {cell.paragraphs.map((p) => renderEditableParagraph(p))}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                      <table
+                        className="border-collapse"
+                        style={{
+                          width: `${Math.min(
+                            computedTotalWidthPx,
+                            model.page.widthPx -
+                              activeMargins.marginLeftPx -
+                              activeMargins.marginRightPx +
+                              40
+                          )}px`,
+                          maxWidth: "100%",
+                          tableLayout: "fixed",
+                        }}
+                      >
+                        {activeCols.length > 0 && (
+                          <colgroup>
+                            {activeCols.map((w, ci) => (
+                              <col
+                                key={ci}
+                                style={{ width: `${((w / totalDxa) * 100).toFixed(2)}%` }}
+                              />
+                            ))}
+                          </colgroup>
+                        )}
+                        <tbody>
+                          {block.rows.map((row, rIdx) => {
+                            const rowH =
+                              tState.rowHeightsPx[rIdx] ?? row.minHeightPx;
+                            return (
+                              <tr
+                                key={rIdx}
+                                style={rowH ? { height: `${rowH}px` } : undefined}
+                              >
+                                {row.cells.map((cell, cIdx) => {
+                                  const borderStyles = getCellBorderStyle(
+                                    block.borders,
+                                    rIdx,
+                                    block.rows.length,
+                                    cIdx,
+                                    row.cells.length
+                                  );
+                                  const showColHandle =
+                                    isTableActive &&
+                                    rIdx === 0 &&
+                                    cIdx < row.cells.length - 1 &&
+                                    cell.gridSpan === 1 &&
+                                    cIdx < activeCols.length - 1;
+                                  return (
+                                    <td
+                                      key={cIdx}
+                                      colSpan={cell.gridSpan > 1 ? cell.gridSpan : undefined}
+                                      className="relative"
+                                      style={{
+                                        ...borderStyles,
+                                        verticalAlign: cell.vAlign ?? "top",
+                                        backgroundColor: cell.shadingFill
+                                          ? `#${cell.shadingFill}`
+                                          : undefined,
+                                        paddingTop: `${cell.paddingTopPx}px`,
+                                        paddingRight: `${cell.paddingRightPx}px`,
+                                        paddingBottom: `${cell.paddingBottomPx}px`,
+                                        paddingLeft: `${cell.paddingLeftPx}px`,
+                                      }}
+                                    >
+                                      {cell.paragraphs.map((p) => renderEditableParagraph(p))}
+                                      {showColHandle && (
+                                        <div
+                                          role="separator"
+                                          aria-orientation="vertical"
+                                          onPointerDown={(e) =>
+                                            startTableColResizeDrag(e, tIdx, cIdx)
+                                          }
+                                          className="absolute top-0 -right-1 z-10 h-full w-2 cursor-col-resize bg-sky-500/20 opacity-0 transition-opacity hover:bg-sky-500/60 hover:opacity-100"
+                                          title="Seret untuk mengatur lebar kolom"
+                                        />
+                                      )}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   );
                 })}
               </div>
             ) : null}
           </div>
 
-          {/* Sidebar Palet Token */}
-          <aside className="flex h-64 w-full shrink-0 flex-col gap-3 overflow-hidden rounded-lg border bg-card p-3 lg:h-full lg:w-80">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold">
-                  Token di Dokumen ({liveUsedTokens.length})
-                </p>
-                {highlightedToken && (
-                  <button
-                    type="button"
-                    onClick={() => setHighlightedToken(null)}
-                    className="text-[11px] text-primary hover:underline"
-                  >
-                    Hapus sorotan
-                  </button>
-                )}
-              </div>
-              {liveUsedTokens.length === 0 ? (
-                <p className="text-[11px] text-muted-foreground">
-                  Belum ada token {"{{...}}"} di dokumen ini.
-                </p>
-              ) : (
-                <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
-                  {liveUsedTokens.map((tk) => (
-                    <button
-                      key={tk}
-                      type="button"
-                      onClick={() =>
-                        setHighlightedToken((prev) => (prev === tk ? null : tk))
-                      }
-                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
-                        highlightedToken === tk
-                          ? "border-amber-500 bg-amber-100 text-amber-950"
-                          : "border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100"
-                      }`}
-                      title="Klik untuk menyorot posisi token di canvas"
-                    >
-                      {`{{${tk}}}`}
-                    </button>
-                  ))}
-                </div>
+          {/* Sidebar Kanan: Pemetaan Token, Peta Struktur, & Setting Evidence (BA Survei) */}
+          <aside className="flex h-72 w-full shrink-0 flex-col gap-2.5 overflow-hidden rounded-lg border bg-card p-3 lg:h-full lg:w-[356px]">
+            <div
+              className={`grid rounded-md border bg-muted/40 p-0.5 text-xs ${
+                template?.docType === "ba-survei" ? "grid-cols-3" : "grid-cols-2"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setSidebarTab("tokens")}
+                className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                  sidebarTab === "tokens"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Type className="h-3.5 w-3.5" />
+                {template?.docType === "ba-survei" ? "Token" : "Pemetaan Token"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarTab("structure")}
+                className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                  sidebarTab === "structure"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                {template?.docType === "ba-survei" ? "Struktur" : "Peta Struktur"}
+              </button>
+              {template?.docType === "ba-survei" && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab("evidence")}
+                  className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                    sidebarTab === "evidence"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Evidence
+                </button>
               )}
             </div>
 
-            <div className="border-t pt-2.5">
-              <p className="mb-1.5 text-xs font-semibold">Sisipkan / Drag Token</p>
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={tokenSearch}
-                  onChange={(e) => setTokenSearch(e.target.value)}
-                  placeholder="Cari token..."
-                  className="h-8 pl-8 text-xs"
+            {sidebarTab === "evidence" && template?.docType === "ba-survei" ? (
+              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                <SurveyEvidenceSettingsPanel
+                  value={activeSurveyEvidence}
+                  onChange={(next) => setSurveyEvidenceEdit(next)}
+                  selectedImageWidthIn={
+                    selectedImgState && selectedImgState.orig.targetPart === "body"
+                      ? selectedImgState.widthPx / 96
+                      : null
+                  }
+                  onApplyRebuild={() => void handleApplySurveyEvidence()}
+                  applying={applyingEvidence || savingMode !== null}
                 />
               </div>
-            </div>
+            ) : sidebarTab === "tokens" ? (
+              <>
+                {selectedSnippet.trim().length > 0 && selectedParaIndex !== null && (
+                  <div className="rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-950 dark:bg-sky-950/40 dark:text-sky-100">
+                    <span className="font-semibold">Petakan teks terpilih:</span>{" "}
+                    <span className="font-mono">&ldquo;{selectedSnippet}&rdquo;</span> — klik token di bawah untuk mengganti langsung.
+                  </div>
+                )}
 
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-xs">
-              {groupedPalette.map(([group, entries]) => (
-                <div key={group} className="space-y-1">
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase">
-                    {group}
-                  </p>
-                  <div className="space-y-1">
-                    {entries.map((item) => (
-                      <button
-                        key={`${group}-${item.token}`}
-                        type="button"
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData("text/plain", `{{${item.token}}}`);
-                        }}
-                        onClick={() => {
-                          if (selectedParaIndex !== null) {
-                            insertTokenIntoPara(selectedParaIndex, item.token, true);
-                          } else {
-                            void navigator.clipboard
-                              ?.writeText(`{{${item.token}}}`)
-                              .catch(() => {});
-                            toast.info(
-                              `Klik salah satu teks di kertas canvas untuk langsung menyisipkan {{${item.token}}} (disalin ke clipboard).`
-                            );
+                {/* Kelengkapan Pemetaan Token Dokumen */}
+                {recommendedTokens.length > 0 && (
+                  <div className="space-y-1.5 border-b pb-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold">
+                        Pemetaan {template ? DOC_LABELS[template.docType] : ""} (
+                        {recommendedTokens.filter((r) => r.mapped).length}/
+                        {recommendedTokens.length})
+                      </p>
+                      {highlightedToken && (
+                        <button
+                          type="button"
+                          onClick={() => setHighlightedToken(null)}
+                          className="text-[11px] text-primary hover:underline"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                      {recommendedTokens.map((rt) => (
+                        <button
+                          key={rt.token}
+                          type="button"
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData("text/plain", `{{${rt.token}}}`);
+                          }}
+                          onClick={() => {
+                            if (rt.mapped && !selectedSnippet.trim()) {
+                              setHighlightedToken((prev) =>
+                                prev === rt.token ? null : rt.token
+                              );
+                            } else if (selectedParaIndex !== null) {
+                              insertTokenIntoPara(selectedParaIndex, rt.token, true);
+                            } else {
+                              setHighlightedToken((prev) =>
+                                prev === rt.token ? null : rt.token
+                              );
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                            highlightedToken === rt.token
+                              ? "border-amber-500 bg-amber-100 text-amber-950"
+                              : rt.mapped
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                                : "border-dashed border-zinc-300 bg-background text-muted-foreground hover:border-sky-400 hover:text-foreground"
+                          }`}
+                          title={
+                            rt.mapped
+                              ? `Sudah terpetakan (${rt.token}). Klik untuk sorot posisi.`
+                              : `Belum terpetakan. Klik atau drag ke kertas canvas.`
                           }
-                        }}
-                        className="flex w-full items-center justify-between gap-2 rounded-md border bg-background px-2 py-1.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/60 dark:hover:bg-sky-950/30"
-                        title={item.description}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <code className="block truncate font-mono text-[11px] font-semibold text-foreground">
-                            {`{{${item.token}}}`}
-                          </code>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {item.description}
-                          </span>
-                        </div>
-                        <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      </button>
-                    ))}
+                        >
+                          {rt.mapped ? (
+                            <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
+                          ) : (
+                            <Circle className="h-2.5 w-2.5 text-zinc-400" />
+                          )}
+                          {rt.token}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={tokenSearch}
+                      onChange={(e) => setTokenSearch(e.target.value)}
+                      placeholder="Cari semua token..."
+                      className="h-8 pl-8 text-xs"
+                    />
                   </div>
                 </div>
-              ))}
-            </div>
+
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-xs">
+                  {groupedPalette.map(([group, entries]) => (
+                    <div key={group} className="space-y-1">
+                      <p className="text-[11px] font-semibold text-muted-foreground uppercase">
+                        {group}
+                      </p>
+                      <div className="space-y-1">
+                        {entries.map((item) => (
+                          <button
+                            key={`${group}-${item.token}`}
+                            type="button"
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData("text/plain", `{{${item.token}}}`);
+                            }}
+                            onClick={() => {
+                              if (selectedParaIndex !== null) {
+                                insertTokenIntoPara(selectedParaIndex, item.token, true);
+                              } else {
+                                void navigator.clipboard
+                                  ?.writeText(`{{${item.token}}}`)
+                                  .catch(() => {});
+                                toast.info(
+                                  `Klik teks di canvas untuk menyisipkan {{${item.token}}} (disalin ke clipboard).`
+                                );
+                              }
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-md border bg-background px-2 py-1.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/60 dark:hover:bg-sky-950/30"
+                            title={item.description}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <code className="block truncate font-mono text-[11px] font-semibold text-foreground">
+                                {`{{${item.token}}}`}
+                              </code>
+                              <span className="block truncate text-[10px] text-muted-foreground">
+                                {item.description}
+                              </span>
+                            </div>
+                            <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                {model?.headerItems.map((h, i) => {
+                  const st = getImageState(h);
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => handleSelectImage(h.id)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
+                        selectedImageId === h.id
+                          ? "border-sky-500 bg-sky-50 dark:bg-sky-950/40"
+                          : "hover:bg-muted/40"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 font-medium">
+                        <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                        Logo Header #{i + 1} ({st.align})
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                        {pxToCm(st.widthPx)}×{pxToCm(st.heightPx)}cm
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {(() => {
+                  let tblCounter = 0;
+                  return model?.blocks.map((blk, bIdx) => {
+                    if (blk.kind === "table") {
+                      const tIdx = tblCounter++;
+                      const tState = getTableState(tIdx);
+                      const firstEditable = blk.rows
+                        .flatMap((r) => r.cells.flatMap((c) => c.paragraphs))
+                        .find((p) => p.editable);
+                      const totalCm = dxaToCm(
+                        (tState.colWidths.length > 0 ? tState.colWidths : blk.colWidths).reduce(
+                          (a, b) => a + b,
+                          0
+                        )
+                      );
+                      const cellImages = blk.rows.flatMap((r) =>
+                        r.cells.flatMap((c) => c.paragraphs.flatMap((cp) => cp.imageItems))
+                      );
+                      return (
+                        <div key={`st-tbl-wrap-${bIdx}`} className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (firstEditable) handleSelectBlock(firstEditable);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
+                              selectedTableCtx?.tableIndex === tIdx
+                                ? "border-sky-500 bg-sky-50 dark:bg-sky-950/40"
+                                : "hover:bg-muted/40"
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5 font-medium">
+                              <Table2 className="h-3.5 w-3.5 text-muted-foreground" />
+                              Tabel #{tIdx + 1} ({blk.rows.length}×{blk.colWidths.length})
+                            </span>
+                            <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                              {totalCm}cm
+                            </span>
+                          </button>
+                          {cellImages.map((img, ci) => {
+                            const ist = getImageState(img);
+                            return (
+                              <button
+                                key={`st-tbl-img-${img.id}`}
+                                type="button"
+                                onClick={() => handleSelectImage(img.id)}
+                                className={`ml-3 flex w-[calc(100%-0.75rem)] items-center justify-between gap-2 rounded-md border px-2.5 py-1 text-left transition-colors ${
+                                  selectedImageId === img.id
+                                    ? "border-sky-500 bg-sky-50 dark:bg-sky-950/40"
+                                    : "hover:bg-muted/40"
+                                }`}
+                              >
+                                <span className="flex items-center gap-1.5 font-medium">
+                                  <ImageIcon className="h-3 w-3 text-sky-600" />
+                                  Foto Tabel #{tIdx + 1}.{ci + 1} ({pxToIn(ist.widthPx)}&quot;)
+                                </span>
+                                <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                                  {pxToCm(ist.widthPx)}×{pxToCm(ist.heightPx)}cm
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    }
+
+                    const p = blk.paragraph;
+                    if (!p.text.trim() && p.imageItems.length === 0) return null;
+                    if (p.imageItems.length > 0) {
+                      const img = p.imageItems[0];
+                      const st = getImageState(img);
+                      return (
+                        <button
+                          key={`st-img-${img.id}`}
+                          type="button"
+                          onClick={() => handleSelectImage(img.id)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
+                            selectedImageId === img.id
+                              ? "border-sky-500 bg-sky-50 dark:bg-sky-950/40"
+                              : "hover:bg-muted/40"
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 font-medium">
+                            <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                            Gambar #{p.paraIndex + 1}
+                          </span>
+                          <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                            {pxToCm(st.widthPx)}×{pxToCm(st.heightPx)}cm
+                          </span>
+                        </button>
+                      );
+                    }
+
+                    const st = getParaState(p);
+                    return (
+                      <button
+                        key={`st-p-${p.paraIndex}`}
+                        type="button"
+                        onClick={() => handleSelectBlock(p)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
+                          selectedParaIndex === p.paraIndex
+                            ? "border-sky-500 bg-sky-50 dark:bg-sky-950/40"
+                            : "hover:bg-muted/40"
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          #{p.paraIndex + 1} {st.text.trim().slice(0, 32)}
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                          {st.fontSizePt}pt
+                        </span>
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
+            )}
           </aside>
         </div>
 
         <DialogFooter className="shrink-0 flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[11px] text-muted-foreground">
             {model
-              ? `Halaman Word: ${Math.round(model.page.widthPx)}×${Math.round(model.page.heightPx)}px · Font dasar: ${model.page.defaultFontFamily} ${model.page.defaultFontSizePt}pt`
-              : "Perubahan disimpan langsung ke file Word (.docx) dengan mempertahankan kop logo, margin, dan struktur tabel asli."}
+              ? `Kertas: ${pxToCm(model.page.widthPx)}×${pxToCm(model.page.heightPx)} cm · Margin: ${pxToCm(activeMargins.marginTopPx)}/${pxToCm(activeMargins.marginRightPx)}/${pxToCm(activeMargins.marginBottomPx)}/${pxToCm(activeMargins.marginLeftPx)} cm · ${model.page.defaultFontFamily} ${model.page.defaultFontSizePt}pt`
+              : "Perubahan disimpan langsung ke file Word (.docx)."}
           </p>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button

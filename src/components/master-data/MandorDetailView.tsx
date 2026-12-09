@@ -7,6 +7,7 @@ import {
   CreditCard,
   IdCard,
   Loader2,
+  MapPin,
   Pencil,
   Phone,
   Plus,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { AppDatabase } from "@/types/opname";
+import { AssignLopDialog } from "./AssignLopDialog";
 import {
   SortableTableHead,
   TableFilterBar,
@@ -72,6 +74,7 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
   const [mpEditId, setMpEditId] = useState<string | null>(null);
   const [mpDesignatorId, setMpDesignatorId] = useState("");
   const [mpHarga, setMpHarga] = useState("");
+  const [assignLopOpen, setAssignLopOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -160,6 +163,9 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
     for (const h of db.hdpeUsages) {
       if (h.mandorId === mandorId) lopIds.add(h.lopId);
     }
+    for (const l of db.lops) {
+      if (l.mandorId === mandorId) lopIds.add(l.id);
+    }
 
     return Array.from(lopIds).map((lopId) => {
       const lop = db.lops.find((l) => l.id === lopId);
@@ -246,7 +252,7 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
@@ -265,10 +271,16 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
           </p>
         </div>
 
-        <Button type="button" variant="outline" onClick={openEditProfile}>
-          <Pencil className="mr-1.5 h-4 w-4" />
-          Edit Profil
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" onClick={() => setAssignLopOpen(true)}>
+            <MapPin className="mr-1.5 h-4 w-4" />
+            Atur LOP ({(db?.lops ?? []).filter((l) => l.mandorId === mandor.id).length})
+          </Button>
+          <Button type="button" variant="outline" onClick={openEditProfile}>
+            <Pencil className="mr-1.5 h-4 w-4" />
+            Edit Profil
+          </Button>
+        </div>
       </div>
 
       {/* Ringkasan Identitas & Nilai */}
@@ -727,6 +739,21 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
           </form>
         </DialogContent>
       </Dialog>
+
+      {db && mandor && (
+        <AssignLopDialog
+          key={`mandor-detail-${mandor.id}-${assignLopOpen ? "open" : "closed"}`}
+          open={assignLopOpen}
+          onOpenChange={setAssignLopOpen}
+          entity="mandors"
+          entityId={mandor.id}
+          title={`Atur LOP — Mandor ${mandor.name}`}
+          description="Pilih LOP terdaftar yang ditangani oleh Mandor ini."
+          lops={db.lops}
+          initialLopIds={db.lops.filter((l) => l.mandorId === mandor.id).map((l) => l.id)}
+          onSaved={loadData}
+        />
+      )}
     </div>
   );
 }

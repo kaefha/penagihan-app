@@ -1,6 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
+import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
+import { injectOrUpdateSurveyPrototypeInDocxBuffer } from "@/lib/survey-evidence-template";
 import {
   ALLOWED_TEMPLATE_DOC_TYPES,
   createDefaultManifest,
@@ -109,7 +111,7 @@ export async function POST(request: Request) {
         tokens,
         active: !hasActive,
         uploadedAt: new Date().toISOString(),
-        manifest: createDefaultManifest(),
+        manifest: createDefaultManifest(docType),
       };
 
       db.templates.unshift(record);
@@ -194,14 +196,38 @@ export async function PUT(request: Request) {
       if (idx < 0) {
         return NextResponse.json({ error: "Template tidak ditemukan." }, { status: 404 });
       }
+      const targetTpl = db.templates[idx];
+      const normalizedSurvey =
+        targetTpl.docType === "ba-survei"
+          ? normalizeSurveyEvidenceSettings({
+              ...(targetTpl.manifest?.surveyEvidence ?? {}),
+              ...(body.manifest?.surveyEvidence ?? {}),
+            })
+          : undefined;
       db.templates[idx] = {
-        ...db.templates[idx],
+        ...targetTpl,
         manifest: {
-          ...createDefaultManifest(),
-          ...db.templates[idx].manifest,
+          ...createDefaultManifest(targetTpl.docType),
+          ...targetTpl.manifest,
           ...(body.manifest ?? {}),
+          ...(normalizedSurvey ? { surveyEvidence: normalizedSurvey } : {}),
         },
       };
+      if (targetTpl.docType === "ba-survei" && body.manifest?.surveyEvidence) {
+        const tplPath = resolveTemplateFilePath(targetTpl.docType, targetTpl.fileName);
+        if (tplPath) {
+          try {
+            const curBuf = await fs.readFile(tplPath);
+            const updatedBuf = await injectOrUpdateSurveyPrototypeInDocxBuffer(
+              curBuf,
+              normalizedSurvey
+            );
+            await fs.writeFile(tplPath, updatedBuf);
+          } catch {
+            // Biarkan penyimpanan manifest tetap berhasil meski file tidak bisa dimutakhirkan
+          }
+        }
+      }
       await writeTemplatesDb(db);
       return NextResponse.json({ ok: true, template: db.templates[idx] });
     }

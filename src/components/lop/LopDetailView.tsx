@@ -1,19 +1,51 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clock, FileText, Loader2, Pencil } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  ArrowLeft,
+  Calculator,
+  Camera,
+  ClipboardList,
+  Clock,
+  Compass,
+  FileCheck,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Gauge,
+  GitBranch,
+  Images,
+  Info,
+  ListChecks,
+  Loader2,
+  MapPin,
+  Pencil,
+} from "lucide-react";
 import { toast } from "sonner";
 import type {
   LopBoqRow,
+  LopEvidenceHeaderConfig,
   LopProjectDetail,
+  LopSectionEvidenceHeaderConfig,
   MasterLop,
 } from "@/types/opname";
+import { cn } from "@/lib/utils";
 import { submitMasterEntity } from "@/components/master-data/master-helpers";
 import { useMasterData } from "@/components/master-data/use-master-data";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { LopFormDialog } from "./LopFormDialog";
 import { computeBoqTotals } from "./boq-io";
 import { createDefaultEvidentPekerjaanTasks } from "./lop-helpers";
@@ -21,26 +53,55 @@ import { LopAssetGallery } from "./tabs/LopAssetGallery";
 import { LopBoqTab } from "./tabs/LopBoqTab";
 import { LopChecklistTab } from "./tabs/LopChecklistTab";
 import { LopDetailLocationTab } from "./tabs/LopDetailLocationTab";
-import { LopEvidentTab, LopEvidentUtTab } from "./tabs/LopEvidentTabs";
+import {
+  LopInfoEvidenceTab,
+  LopSectionEvidenceHeaderCard,
+} from "./tabs/LopEvidenceHeaderCard";
+import {
+  LopEvidentPascaTab,
+  LopEvidentPekerjaanTab,
+  LopEvidentUtTab,
+} from "./tabs/LopEvidentTabs";
 import { LopOpmTab } from "./tabs/LopOpmTab";
 import { LopSurveiTab } from "./tabs/LopSurveiTab";
 
-const TAB_ITEMS = [
-  { value: "detail-lokasi", label: "Detail Lokasi" },
-  { value: "survei", label: "Survei" },
-  { value: "checklist", label: "Checklist" },
-  { value: "evident", label: "Evidence" },
-  { value: "opm", label: "OPM" },
-  { value: "otdr", label: "OTDR" },
-  { value: "kml", label: "KML" },
-  { value: "mancore", label: "MANCORE" },
-  { value: "boq", label: "BOQ" },
-  { value: "form-opm", label: "FORM OPM" },
-  { value: "abd", label: "ABD" },
-  { value: "nde-ut", label: "NDE Uji Terima" },
-  { value: "evident-ut", label: "Evidence Uji Terima" },
-  { value: "ba-kronologis", label: "BA Kronologis" },
-] as const;
+type LopMenuIcon = typeof MapPin;
+
+interface LopMenuItem {
+  value: string;
+  label: string;
+  icon: LopMenuIcon;
+}
+
+interface LopMenuGroup {
+  title: string;
+  items: readonly LopMenuItem[];
+}
+
+const STATIC_GENERAL_ITEMS: readonly LopMenuItem[] = [
+  { value: "detail-lokasi", label: "Detail Lokasi", icon: MapPin },
+  { value: "checklist", label: "Checklist", icon: ListChecks },
+];
+
+const STATIC_EVIDENCE_ITEMS: readonly LopMenuItem[] = [
+  { value: "info-evidence", label: "Info Evidence", icon: Info },
+  { value: "survei", label: "Survei", icon: ClipboardList },
+  { value: "evident-pekerjaan", label: "Evidence Pekerjaan", icon: Camera },
+  { value: "evident-pasca", label: "Evidence Pasca Pekerjaan", icon: Images },
+  { value: "opm", label: "OPM", icon: Gauge },
+  { value: "otdr", label: "OTDR", icon: Activity },
+  { value: "kml", label: "KML", icon: Compass },
+  { value: "mancore", label: "Mancore", icon: GitBranch },
+  { value: "boq", label: "BOQ", icon: Calculator },
+];
+
+const STATIC_BAUT_ITEMS: readonly LopMenuItem[] = [
+  { value: "form-opm", label: "Form OPM", icon: FileSpreadsheet },
+  { value: "abd", label: "As Build Drawing", icon: FileImage },
+  { value: "nde-ut", label: "NDE Uji Terima", icon: FileCheck },
+  { value: "evident-ut", label: "Evidence Uji Terima", icon: Images },
+  { value: "ba-kronologis", label: "BA Kronologis", icon: Clock },
+];
 
 const GALLERY_TAB_CONFIGS = [
   {
@@ -143,11 +204,12 @@ function createClientDefaultDetail(lopId: string): LopProjectDetail {
         photos: [],
       },
     ],
+    tokenOverrides: {},
   };
 }
 
 /**
- * Halaman detail 14-tab untuk satu LOP / Lokasi proyek.
+ * Halaman detail 14-bagian berbasis side-menu untuk satu LOP / Lokasi proyek.
  */
 export function LopDetailView({ lopId }: { lopId: string }) {
   const { loading, data, reload, saveEntity } = useMasterData();
@@ -159,27 +221,30 @@ export function LopDetailView({ lopId }: { lopId: string }) {
   const [detailLoading, setDetailLoading] = useState(true);
   const [savingLop, setSavingLop] = useState(false);
 
-  const loadDetail = useCallback(async () => {
-    setDetailLoading(true);
-    try {
-      const res = await fetch(`/api/lop-detail/${encodeURIComponent(lopId)}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error("Gagal memuat detail bahan LOP.");
-      const payload = (await res.json()) as { detail?: LopProjectDetail };
-      if (payload.detail) {
-        setDetail(payload.detail);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal memuat detail LOP.");
-    } finally {
-      setDetailLoading(false);
-    }
-  }, [lopId]);
-
   useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+    let active = true;
+    fetch(`/api/lop-detail/${encodeURIComponent(lopId)}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Gagal memuat detail bahan LOP.");
+        return (await res.json()) as { detail?: LopProjectDetail };
+      })
+      .then((payload) => {
+        if (active && payload.detail) {
+          setDetail(payload.detail);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          toast.error(err instanceof Error ? err.message : "Gagal memuat detail LOP.");
+        }
+      })
+      .finally(() => {
+        if (active) setDetailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lopId]);
 
   const lop = useMemo(
     () => data.lops.find((l) => l.id === lopId) ?? null,
@@ -192,9 +257,159 @@ export function LopDetailView({ lopId }: { lopId: string }) {
   );
 
   const kontrak = useMemo(
-    () => (sp ? data.kontraks.find((k) => k.id === sp.kontrakId) ?? null : null),
-    [data.kontraks, sp]
+    () =>
+      (sp?.kontrakId
+        ? data.kontraks.find((k) => k.id === sp.kontrakId) ?? null
+        : null) ??
+      (lop?.kontrakId
+        ? data.kontraks.find((k) => k.id === lop.kontrakId) ?? null
+        : null),
+    [data.kontraks, sp, lop]
   );
+
+  const district = useMemo(
+    () =>
+      data.districts.find((d) => d.id === lop?.districtId) ??
+      data.districts.find(
+        (d) =>
+          d.name.trim().toLowerCase() === (lop?.area || "").trim().toLowerCase()
+      ) ??
+      null,
+    [data.districts, lop]
+  );
+
+  const stoObj = useMemo(
+    () =>
+      data.stos.find((s) => s.id === lop?.stoId) ??
+      data.stos.find(
+        (s) =>
+          s.code.trim().toLowerCase() === (lop?.sto || "").trim().toLowerCase()
+      ) ??
+      null,
+    [data.stos, lop]
+  );
+
+  const mandor = useMemo(
+    () =>
+      data.mandors.find((m) => m.id === lop?.mandorId) ??
+      data.mandors.find(
+        (m) =>
+          m.name.trim().toLowerCase() ===
+          (lop?.subcon || "").trim().toLowerCase()
+      ) ??
+      null,
+    [data.mandors, lop]
+  );
+
+  const pelaksanaObj = useMemo(
+    () =>
+      data.pelaksanas.find((p) => p.id === lop?.pelaksanaId) ??
+      data.pelaksanas.find(
+        (p) =>
+          p.name.trim().toLowerCase() ===
+          (lop?.pelaksana || "").trim().toLowerCase()
+      ) ??
+      null,
+    [data.pelaksanas, lop]
+  );
+
+  const menuGroups = useMemo<readonly LopMenuGroup[]>(
+    () => [
+      { title: "Umum", items: STATIC_GENERAL_ITEMS },
+      { title: "Evidence", items: STATIC_EVIDENCE_ITEMS },
+      { title: "Uji Terima & BA", items: STATIC_BAUT_ITEMS },
+    ],
+    []
+  );
+
+  const allMenuItems = useMemo(
+    () => menuGroups.flatMap((g) => g.items),
+    [menuGroups]
+  );
+
+  const menuBadges = useMemo(() => {
+    const surveiFilled = [
+      detail.surveiLingkunganFiles.length > 0,
+      detail.boqRows.length + detail.boqAttachments.length > 0,
+      detail.otdrFiles.length > 0,
+      detail.kmlFiles.length > 0,
+    ].filter(Boolean).length;
+    const pekerjaanPhotos = detail.evidentPekerjaanTasks.reduce(
+      (sum, t) => sum + t.photos.length,
+      0
+    );
+    const pascaPhotos = detail.evidentPascaGroups.reduce(
+      (sum, g) => sum + g.photos.length,
+      0
+    );
+    const evidentUtPhotos = detail.evidentUtGroups.reduce(
+      (sum, g) => sum + g.photos.length,
+      0
+    );
+
+    return {
+      survei: `${surveiFilled}/4`,
+      "evident-pekerjaan": pekerjaanPhotos > 0 ? String(pekerjaanPhotos) : "",
+      "evident-pasca": pascaPhotos > 0 ? String(pascaPhotos) : "",
+      opm: detail.opmGroups.length > 0 ? String(detail.opmGroups.length) : "",
+      otdr: detail.otdrFiles.length > 0 ? String(detail.otdrFiles.length) : "",
+      kml: detail.kmlFiles.length > 0 ? String(detail.kmlFiles.length) : "",
+      mancore: detail.mancoreFiles.length > 0 ? String(detail.mancoreFiles.length) : "",
+      boq: detail.boqRows.length > 0 ? String(detail.boqRows.length) : "",
+      "form-opm": detail.formOpmFiles.length > 0 ? String(detail.formOpmFiles.length) : "",
+      abd: detail.abdFiles.length > 0 ? String(detail.abdFiles.length) : "",
+      "nde-ut": detail.ndeUtFiles.length > 0 ? String(detail.ndeUtFiles.length) : "",
+      "evident-ut": evidentUtPhotos > 0 ? String(evidentUtPhotos) : "",
+    } as Record<string, string>;
+  }, [detail]);
+
+  const activeMenuItem = useMemo(
+    () => allMenuItems.find((item) => item.value === activeTab) ?? allMenuItems[0],
+    [allMenuItems, activeTab]
+  );
+
+  const resolvedInfoEvidenceHeader = useMemo<LopEvidenceHeaderConfig>(
+    () =>
+      detail.infoEvidenceHeader ?? {
+        mode: detail.opmConfig?.headerMode === "custom" ? "custom" : "tif",
+        customRows: detail.opmConfig?.headerCustomRows ?? [],
+        extraFields: detail.opmConfig?.headerExtraFields ?? [],
+      },
+    [detail.infoEvidenceHeader, detail.opmConfig]
+  );
+
+  async function saveSectionHeader(
+    sectionKey: string,
+    next: LopSectionEvidenceHeaderConfig
+  ) {
+    await saveDetailPatch({
+      evidenceSectionHeaders: {
+        ...(detail.evidenceSectionHeaders ?? {}),
+        [sectionKey]: next,
+      },
+    });
+  }
+
+  function renderSectionHeader(sectionKey: string, sectionTitle: string) {
+    return (
+      <LopSectionEvidenceHeaderCard
+        sectionTitle={sectionTitle}
+        lop={lop!}
+        sp={sp}
+        kontrak={kontrak}
+        suratPesanans={data.suratPesanans}
+        kontraks={data.kontraks}
+        infoHeader={resolvedInfoEvidenceHeader}
+        sectionHeader={detail.evidenceSectionHeaders?.[sectionKey]}
+        onSaveSectionHeader={(next) => saveSectionHeader(sectionKey, next)}
+        onOpenInfoEvidence={() => setActiveTab("info-evidence")}
+      />
+    );
+  }
+
+  function handleSelectTab(nextTab: string) {
+    setActiveTab(nextTab === "evident" ? "evident-pekerjaan" : nextTab);
+  }
 
   async function saveDetailPatch(patch: Partial<LopProjectDetail>) {
     const res = await fetch(`/api/lop-detail/${encodeURIComponent(lopId)}`, {
@@ -249,7 +464,7 @@ export function LopDetailView({ lopId }: { lopId: string }) {
 
   if (!lop) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <Link href="/lop" className={buttonVariants({ variant: "outline", size: "sm" })}>
           <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
           Kembali ke Manajemen Lokasi
@@ -264,7 +479,7 @@ export function LopDetailView({ lopId }: { lopId: string }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* Header Lokasi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -275,12 +490,23 @@ export function LopDetailView({ lopId }: { lopId: string }) {
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
-          <h1 className="truncate text-lg font-bold tracking-tight sm:text-xl">
-            {lop.name}
-          </h1>
-          {detailLoading && (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
-          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-lg font-bold tracking-tight sm:text-xl">
+                {lop.name}
+              </h1>
+              {detailLoading && (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+              )}
+            </div>
+            {(stoObj?.code || lop.sto || district?.name || lop.area || sp?.noSp) && (
+              <p className="truncate text-xs text-muted-foreground">
+                {[stoObj?.code || lop.sto, district?.name || lop.area, sp?.noSp]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+          </div>
         </div>
 
         <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
@@ -289,39 +515,137 @@ export function LopDetailView({ lopId }: { lopId: string }) {
         </Button>
       </div>
 
-      {/* 14 Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <div className="overflow-x-auto pb-1">
-          <TabsList className="h-auto w-max min-w-full justify-start gap-0.5 rounded-lg bg-muted/60 p-1">
-            {TAB_ITEMS.map((tab) => (
-              <TabsTrigger
-                key={tab.value}
-                value={tab.value}
-                className="flex-none px-3 py-1.5 text-xs font-medium text-muted-foreground data-active:bg-background data-active:text-foreground data-active:shadow-xs"
-              >
-                {tab.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+      {/* Pemilih Bagian (Mobile / Layar Sempit) */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border bg-card px-3 py-2 lg:hidden">
+        <span className="shrink-0 text-xs font-medium text-muted-foreground">
+          Bagian
+        </span>
+        <div className="min-w-0 flex-1">
+          <Select
+            value={activeTab}
+            onValueChange={(v) => setActiveTab(String(v || "detail-lokasi"))}
+          >
+            <SelectTrigger className="h-9 w-full text-[10pt]">
+              <SelectValue placeholder="Pilih Bagian">
+                {activeMenuItem.label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {menuGroups.map((group) => (
+                <SelectGroup key={group.title}>
+                  <SelectLabel>{group.title}</SelectLabel>
+                  {group.items.map((item) => {
+                    const countBadge = menuBadges[item.value];
+                    return (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                        {countBadge ? ` (${countBadge})` : ""}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectGroup>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
+      </div>
 
-        <TabsContent value="detail-lokasi">
+      {/* Side-Menu Desktop + Panel Konten */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <aside
+          aria-label="Menu Bagian Detail LOP"
+          className="hidden w-60 shrink-0 rounded-xl border bg-card p-2 shadow-xs lg:sticky lg:top-6 lg:block"
+        >
+          <nav className="space-y-3">
+            {menuGroups.map((group) => (
+              <div key={group.title} className="space-y-0.5">
+                <p className="px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  {group.title}
+                </p>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.value;
+                  const countBadge = menuBadges[item.value];
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => setActiveTab(item.value)}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[10pt] transition-colors",
+                        isActive
+                          ? "bg-primary/10 font-semibold text-primary"
+                          : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {countBadge && (
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
+                            isActive
+                              ? "bg-primary/15 text-primary"
+                              : "bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {countBadge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+        </aside>
+
+        <Tabs
+          value={activeTab}
+          onValueChange={setActiveTab}
+          className="min-w-0 flex-1 space-y-4"
+        >
+          <TabsContent value="detail-lokasi" className="mt-0">
           <LopDetailLocationTab
             lop={lop}
             sp={sp}
             kontrak={kontrak}
+            district={district}
+            stoObj={stoObj}
+            mandor={mandor}
+            pelaksanaObj={pelaksanaObj}
             personels={data.personels}
             penandatangans={data.penandatangans}
             detail={detail}
             savingLop={savingLop}
             onUpdateLop={handleUpdateLop}
+            onSaveDetailPatch={saveDetailPatch}
           />
         </TabsContent>
 
-        <TabsContent value="survei">
+        <TabsContent value="info-evidence" className="mt-0">
+          <LopInfoEvidenceTab
+            lop={lop}
+            sp={sp}
+            kontrak={kontrak}
+            suratPesanans={data.suratPesanans}
+            kontraks={data.kontraks}
+            infoHeader={resolvedInfoEvidenceHeader}
+            onSaveInfoHeader={(infoEvidenceHeader) =>
+              saveDetailPatch({ infoEvidenceHeader })
+            }
+          />
+        </TabsContent>
+
+        <TabsContent value="survei" className="mt-0 space-y-3">
+          {renderSectionHeader("survei", "Survei")}
           <LopSurveiTab
             lopId={lop.id}
             lopName={lop.name}
+            kontrak={kontrak}
             designators={data.designators}
             detail={detail}
             onSaveDetailPatch={saveDetailPatch}
@@ -329,30 +653,37 @@ export function LopDetailView({ lopId }: { lopId: string }) {
           />
         </TabsContent>
 
-        <TabsContent value="checklist">
-          <LopChecklistTab detail={detail} onSelectTab={setActiveTab} />
+        <TabsContent value="checklist" className="mt-0">
+          <LopChecklistTab detail={detail} onSelectTab={handleSelectTab} />
         </TabsContent>
 
-        <TabsContent value="evident">
-          <LopEvidentTab
+        <TabsContent value="evident-pekerjaan" className="mt-0 space-y-3">
+          {renderSectionHeader("evident-pekerjaan", "Evidence Pekerjaan")}
+          <LopEvidentPekerjaanTab
             lopId={lop.id}
             pekerjaanTasks={detail.evidentPekerjaanTasks}
+            onSavePekerjaanTasks={(evidentPekerjaanTasks) =>
+              saveDetailPatch({ evidentPekerjaanTasks })
+            }
+          />
+        </TabsContent>
+
+        <TabsContent value="evident-pasca" className="mt-0 space-y-3">
+          {renderSectionHeader("evident-pasca", "Evidence Pasca Pekerjaan")}
+          <LopEvidentPascaTab
+            lopId={lop.id}
             pascaShowGps={detail.evidentPascaShowGps}
             pascaGridCols={detail.evidentPascaGridCols}
             pascaGridRows={detail.evidentPascaGridRows}
             pascaGroups={detail.evidentPascaGroups}
-            onSavePekerjaanTasks={(evidentPekerjaanTasks) =>
-              saveDetailPatch({ evidentPekerjaanTasks })
-            }
             onSavePasca={(patch) => saveDetailPatch(patch)}
           />
         </TabsContent>
 
-        <TabsContent value="opm">
+        <TabsContent value="opm" className="mt-0 space-y-3">
+          {renderSectionHeader("opm", "OPM")}
           <LopOpmTab
             lop={lop}
-            sp={sp}
-            kontrak={kontrak}
             opmConfig={detail.opmConfig}
             opmGroups={detail.opmGroups}
             onSaveOpm={(opmConfig, opmGroups) =>
@@ -361,25 +692,36 @@ export function LopDetailView({ lopId }: { lopId: string }) {
           />
         </TabsContent>
 
-        {GALLERY_TAB_CONFIGS.map((cfg) => (
-          <TabsContent key={cfg.value} value={cfg.value}>
-            <LopAssetGallery
-              lopId={lop.id}
-              bucket={cfg.bucket}
-              title={cfg.title}
-              description={cfg.description}
-              emptyText={cfg.emptyText}
-              accept={cfg.accept}
-              assets={detail[cfg.key]}
-              onAssetsChange={(assets) => saveDetailPatch({ [cfg.key]: assets })}
-            />
-          </TabsContent>
-        ))}
+        {GALLERY_TAB_CONFIGS.map((cfg) => {
+          const hasEvidenceHeader =
+            cfg.value === "otdr" || cfg.value === "kml" || cfg.value === "mancore";
+          return (
+            <TabsContent
+              key={cfg.value}
+              value={cfg.value}
+              className={hasEvidenceHeader ? "mt-0 space-y-3" : "mt-0"}
+            >
+              {hasEvidenceHeader && renderSectionHeader(cfg.value, cfg.title)}
+              <LopAssetGallery
+                lopId={lop.id}
+                bucket={cfg.bucket}
+                title={cfg.title}
+                description={cfg.description}
+                emptyText={cfg.emptyText}
+                accept={cfg.accept}
+                assets={detail[cfg.key]}
+                onAssetsChange={(assets) => saveDetailPatch({ [cfg.key]: assets })}
+              />
+            </TabsContent>
+          );
+        })}
 
-        <TabsContent value="boq">
+        <TabsContent value="boq" className="mt-0 space-y-3">
+          {renderSectionHeader("boq", "BOQ")}
           <LopBoqTab
             lopId={lop.id}
             lopName={lop.name}
+            kontrak={kontrak}
             designators={data.designators}
             boqRows={detail.boqRows}
             boqAttachments={detail.boqAttachments}
@@ -420,7 +762,8 @@ export function LopDetailView({ lopId }: { lopId: string }) {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
+        </Tabs>
+      </div>
 
       <LopFormDialog
         open={editOpen}
@@ -428,6 +771,11 @@ export function LopDetailView({ lopId }: { lopId: string }) {
         editLop={lop}
         personels={data.personels}
         suratPesanans={data.suratPesanans}
+        kontraks={data.kontraks}
+        districts={data.districts}
+        stos={data.stos}
+        mandors={data.mandors}
+        pelaksanas={data.pelaksanas}
         onSave={async (item, id) => {
           await saveEntity("lops", item, id, () => setEditOpen(false));
         }}

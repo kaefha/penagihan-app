@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { Loader2, Plus, Save } from "lucide-react";
+import { Loader2, MapPin, Plus, Save } from "lucide-react";
 import type {
   MasterKontrak,
+  MasterLop,
   MasterPersonel,
 } from "@/types/opname";
 import { RowActionMenu } from "@/components/shared/RowActionMenu";
@@ -42,7 +43,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { DOCUMENT_MODULE_OPTIONS, normalizeTokenSuffix } from "./master-helpers";
+import { AssignLopDialog, LopMultiSelectChecklist } from "./AssignLopDialog";
+import {
+  DOCUMENT_MODULE_OPTIONS,
+  normalizeTokenSuffix,
+  type AssignableLopEntity,
+} from "./master-helpers";
 import { useMasterData } from "./use-master-data";
 
 export type DokumenMasterSection =
@@ -78,7 +84,7 @@ function todayIso(): string {
  * Pengelola Master Data untuk Kontrak, Surat Pesanan, Personel, dan Penandatangan.
  */
 export function DokumenMasterManager({ section }: { section: DokumenMasterSection }) {
-  const { loading, data, saveEntity, deleteEntity } = useMasterData();
+  const { loading, data, reload, saveEntity, deleteEntity } = useMasterData();
 
   // Kontrak state
   const [ktrDialogOpen, setKtrDialogOpen] = useState(false);
@@ -86,6 +92,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
   const [ktrNoKhs, setKtrNoKhs] = useState("");
   const [ktrJudul, setKtrJudul] = useState("");
   const [ktrTanggal, setKtrTanggal] = useState(todayIso());
+  const [ktrLopIds, setKtrLopIds] = useState<string[]>([]);
 
   // Surat Pesanan state
   const [spDialogOpen, setSpDialogOpen] = useState(false);
@@ -94,6 +101,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
   const [spPekerjaan, setSpPekerjaan] = useState("");
   const [spKontrakId, setSpKontrakId] = useState("");
   const [spTanggal, setSpTanggal] = useState(todayIso());
+  const [spLopIds, setSpLopIds] = useState<string[]>([]);
   const [spFilterKontrak, setSpFilterKontrak] = useState("ALL");
 
   // Personel state
@@ -102,7 +110,18 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
   const [prsNama, setPrsNama] = useState("");
   const [prsNik, setPrsNik] = useState("");
   const [prsJabatan, setPrsJabatan] = useState("");
+  const [prsLopIds, setPrsLopIds] = useState<string[]>([]);
   const [prsFilterJabatan, setPrsFilterJabatan] = useState("ALL");
+
+  // Modal Atur LOP terpusat
+  const [assignModal, setAssignModal] = useState<{
+    entity: AssignableLopEntity;
+    id: string;
+    title: string;
+    description: string;
+    initialLopIds: string[];
+    initialSpIds?: string[];
+  } | null>(null);
 
   // Penandatangan state
   const [ttdDialogOpen, setTtdDialogOpen] = useState(false);
@@ -222,7 +241,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
   const meta = SECTION_META[section];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -252,6 +271,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                   setKtrNoKhs("");
                   setKtrJudul("");
                   setKtrTanggal(todayIso());
+                  setKtrLopIds([]);
                   setKtrDialogOpen(true);
                 }}
               >
@@ -284,6 +304,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                   setSpPekerjaan("");
                   setSpKontrakId(data.kontraks[0]?.id ?? "NONE");
                   setSpTanggal(todayIso());
+                  setSpLopIds([]);
                   setSpDialogOpen(true);
                 }}
               >
@@ -331,6 +352,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                   setPrsNama("");
                   setPrsNik("");
                   setPrsJabatan("");
+                  setPrsLopIds([]);
                   setPrsDialogOpen(true);
                 }}
               >
@@ -437,35 +459,86 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                     sort={ktrTable.sort}
                     onSort={ktrTable.toggleSort}
                   />
-                  <TableHead className="w-16 text-right">Aksi</TableHead>
+                  <TableHead>SP &amp; LOP Terkait</TableHead>
+                  <TableHead className="w-40 text-right">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {ktrTable.pagedRows.length > 0 ? (
-                  ktrTable.pagedRows.map((k) => (
-                    <TableRow key={k.id}>
-                      <TableCell className="font-medium">{k.noKhs}</TableCell>
-                      <TableCell>{k.judul}</TableCell>
-                      <TableCell>{k.tanggal || "-"}</TableCell>
-                      <TableCell className="text-right">
-                        <RowActionMenu
-                          ariaLabel={`Menu aksi ${k.noKhs}`}
-                          detailHref={`/master-data/kontrak/${k.id}`}
-                          onEdit={() => {
-                            setKtrEditId(k.id);
-                            setKtrNoKhs(k.noKhs);
-                            setKtrJudul(k.judul);
-                            setKtrTanggal(k.tanggal || todayIso());
-                            setKtrDialogOpen(true);
-                          }}
-                          onDelete={() => void deleteEntity("kontraks", k.id)}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  ktrTable.pagedRows.map((k) => {
+                    const linkedSps = data.suratPesanans.filter((sp) => sp.kontrakId === k.id);
+                    const linkedSpSet = new Set(linkedSps.map((s) => s.id));
+                    const linkedLops = data.lops.filter(
+                      (l) => l.kontrakId === k.id || (l.suratPesananId && linkedSpSet.has(l.suratPesananId))
+                    );
+                    const directLopIds = data.lops
+                      .filter((l) => l.kontrakId === k.id)
+                      .map((l) => l.id);
+                    return (
+                      <TableRow key={k.id}>
+                        <TableCell className="font-medium">{k.noKhs}</TableCell>
+                        <TableCell>{k.judul}</TableCell>
+                        <TableCell>{k.tanggal || "-"}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Badge variant="secondary" className="font-mono text-[10px]">
+                              {linkedSps.length} SP · {linkedLops.length} LOP
+                            </Badge>
+                            {linkedLops.slice(0, 2).map((l) => (
+                              <Badge key={l.id} variant="outline" className="text-[11px] font-normal">
+                                {l.name}
+                              </Badge>
+                            ))}
+                            {linkedLops.length > 2 && (
+                              <span className="text-[11px] text-muted-foreground">
+                                +{linkedLops.length - 2}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setAssignModal({
+                                  entity: "kontraks",
+                                  id: k.id,
+                                  title: `Atur SP & LOP — ${k.noKhs}`,
+                                  description:
+                                    "Tetapkan Surat Pesanan dan/atau LOP terdaftar yang memakai Kontrak KHS ini.",
+                                  initialLopIds: directLopIds,
+                                  initialSpIds: linkedSps.map((s) => s.id),
+                                })
+                              }
+                              className="h-7 px-2 text-xs"
+                            >
+                              <MapPin className="mr-1 h-3 w-3" />
+                              Atur LOP
+                            </Button>
+                            <RowActionMenu
+                              ariaLabel={`Menu aksi ${k.noKhs}`}
+                              detailHref={`/master-data/kontrak/${k.id}`}
+                              onEdit={() => {
+                                setKtrEditId(k.id);
+                                setKtrNoKhs(k.noKhs);
+                                setKtrJudul(k.judul);
+                                setKtrTanggal(k.tanggal || todayIso());
+                                setKtrLopIds(directLopIds);
+                                setKtrDialogOpen(true);
+                              }}
+                              onDelete={() => void deleteEntity("kontraks", k.id)}
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center text-muted-foreground">
+                    <TableCell colSpan={5} className="text-center text-muted-foreground">
                       Belum ada data Kontrak yang cocok.
                     </TableCell>
                   </TableRow>
@@ -476,11 +549,11 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
           </div>
 
           <Dialog open={ktrDialogOpen} onOpenChange={setKtrDialogOpen}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle>{ktrEditId ? "Edit Kontrak" : "Tambah Kontrak"}</DialogTitle>
                 <DialogDescription>
-                  Masukkan No. KHS, judul kontrak, dan tanggal kontrak.
+                  Masukkan No. KHS, judul, tanggal kontrak, serta langsung pilih LOP terkait.
                 </DialogDescription>
               </DialogHeader>
               <form
@@ -488,7 +561,12 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                   e.preventDefault();
                   void saveEntity(
                     "kontraks",
-                    { noKhs: ktrNoKhs, judul: ktrJudul, tanggal: ktrTanggal },
+                    {
+                      noKhs: ktrNoKhs,
+                      judul: ktrJudul,
+                      tanggal: ktrTanggal,
+                      assignLopIds: ktrLopIds,
+                    },
                     ktrEditId,
                     () => {
                       setKtrDialogOpen(false);
@@ -526,6 +604,20 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                   <Label className="text-xs">Tanggal</Label>
                   <DatePicker value={ktrTanggal} onChange={setKtrTanggal} />
                 </div>
+                <LopMultiSelectChecklist
+                  label="Tetapkan ke LOP (Opsional)"
+                  lops={data.lops}
+                  selectedIds={ktrLopIds}
+                  onChange={setKtrLopIds}
+                  getHintBadge={(l) => {
+                    if (l.kontrakId && l.kontrakId !== ktrEditId) {
+                      const other = data.kontraks.find((x) => x.id === l.kontrakId);
+                      return other ? `Kontrak: ${other.noKhs}` : null;
+                    }
+                    return null;
+                  }}
+                  compact
+                />
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setKtrDialogOpen(false)}>
                     Batal
@@ -572,36 +664,84 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                     sort={spTable.sort}
                     onSort={spTable.toggleSort}
                   />
-                  <TableHead className="w-16 text-right">Aksi</TableHead>
+                  <TableHead>LOP Terkait</TableHead>
+                  <TableHead className="w-40 text-right">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {spTable.pagedRows.length > 0 ? (
-                  spTable.pagedRows.map((sp) => (
-                    <TableRow key={sp.id}>
-                      <TableCell className="font-medium">{sp.noSp}</TableCell>
-                      <TableCell>{sp.pekerjaan}</TableCell>
-                      <TableCell>{sp.kontrakLabel}</TableCell>
-                      <TableCell>{sp.tanggalSp || "-"}</TableCell>
-                      <TableCell className="text-right">
-                        <RowActionMenu
-                          ariaLabel={`Menu aksi ${sp.noSp}`}
-                          onEdit={() => {
-                            setSpEditId(sp.id);
-                            setSpNoSp(sp.noSp);
-                            setSpPekerjaan(sp.pekerjaan);
-                            setSpKontrakId(sp.kontrakId || "NONE");
-                            setSpTanggal(sp.tanggalSp || todayIso());
-                            setSpDialogOpen(true);
-                          }}
-                          onDelete={() => void deleteEntity("suratPesanans", sp.id)}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  spTable.pagedRows.map((sp) => {
+                    const linkedLops: MasterLop[] = data.lops.filter(
+                      (l) => l.suratPesananId === sp.id
+                    );
+                    return (
+                      <TableRow key={sp.id}>
+                        <TableCell className="font-medium">{sp.noSp}</TableCell>
+                        <TableCell>{sp.pekerjaan}</TableCell>
+                        <TableCell>{sp.kontrakLabel}</TableCell>
+                        <TableCell>{sp.tanggalSp || "-"}</TableCell>
+                        <TableCell>
+                          {linkedLops.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">Belum ada LOP</span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge variant="secondary" className="font-mono text-[10px]">
+                                {linkedLops.length} LOP
+                              </Badge>
+                              {linkedLops.slice(0, 3).map((l) => (
+                                <Badge key={l.id} variant="outline" className="text-[11px] font-normal">
+                                  {l.name}
+                                </Badge>
+                              ))}
+                              {linkedLops.length > 3 && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  +{linkedLops.length - 3}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setAssignModal({
+                                  entity: "suratPesanans",
+                                  id: sp.id,
+                                  title: `Atur LOP — ${sp.noSp}`,
+                                  description: `Pilih lokasi/LOP yang masuk ke proyek "${sp.pekerjaan}". Syarat: LOP sudah harus terinput.`,
+                                  initialLopIds: linkedLops.map((l) => l.id),
+                                })
+                              }
+                              className="h-7 px-2 text-xs"
+                            >
+                              <MapPin className="mr-1 h-3 w-3" />
+                              Atur LOP
+                            </Button>
+                            <RowActionMenu
+                              ariaLabel={`Menu aksi ${sp.noSp}`}
+                              onEdit={() => {
+                                setSpEditId(sp.id);
+                                setSpNoSp(sp.noSp);
+                                setSpPekerjaan(sp.pekerjaan);
+                                setSpKontrakId(sp.kontrakId || "NONE");
+                                setSpTanggal(sp.tanggalSp || todayIso());
+                                setSpLopIds(linkedLops.map((l) => l.id));
+                                setSpDialogOpen(true);
+                              }}
+                              onDelete={() => void deleteEntity("suratPesanans", sp.id)}
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center text-muted-foreground">
+                    <TableCell colSpan={6} className="text-center text-muted-foreground">
                       Belum ada data Surat Pesanan yang cocok.
                     </TableCell>
                   </TableRow>
@@ -612,13 +752,13 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
           </div>
 
           <Dialog open={spDialogOpen} onOpenChange={setSpDialogOpen}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle>
                   {spEditId ? "Edit Surat Pesanan" : "Tambah Surat Pesanan"}
                 </DialogTitle>
                 <DialogDescription>
-                  Isi No. SP, nama pekerjaan, kontrak (KHS), dan tanggal SP.
+                  Isi No. SP, nama pekerjaan/proyek, kontrak (KHS), tanggal SP, serta pilih LOP terdaftar.
                 </DialogDescription>
               </DialogHeader>
               <form
@@ -631,6 +771,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                       pekerjaan: spPekerjaan,
                       kontrakId: spKontrakId === "NONE" ? "" : spKontrakId,
                       tanggalSp: spTanggal,
+                      assignLopIds: spLopIds,
                     },
                     spEditId,
                     () => {
@@ -655,7 +796,7 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="sp-pekerjaan" className="text-xs">
-                    Pekerjaan
+                    Nama Proyek / Pekerjaan
                   </Label>
                   <Input
                     id="sp-pekerjaan"
@@ -690,6 +831,20 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                   <Label className="text-xs">Tanggal SP</Label>
                   <DatePicker value={spTanggal} onChange={setSpTanggal} />
                 </div>
+                <LopMultiSelectChecklist
+                  label="Daftar LOP di Surat Pesanan Ini"
+                  lops={data.lops}
+                  selectedIds={spLopIds}
+                  onChange={setSpLopIds}
+                  getHintBadge={(l) => {
+                    if (l.suratPesananId && l.suratPesananId !== spEditId) {
+                      const other = data.suratPesanans.find((x) => x.id === l.suratPesananId);
+                      return other ? `SP lain: ${other.noSp}` : null;
+                    }
+                    return null;
+                  }}
+                  compact
+                />
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setSpDialogOpen(false)}>
                     Batal
@@ -730,35 +885,70 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                     sort={prsTable.sort}
                     onSort={prsTable.toggleSort}
                   />
-                  <TableHead className="w-16 text-right">Aksi</TableHead>
+                  <TableHead>PM di LOP</TableHead>
+                  <TableHead className="w-40 text-right">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {prsTable.pagedRows.length > 0 ? (
-                  prsTable.pagedRows.map((p) => (
-                    <TableRow key={p.id}>
-                      <TableCell className="font-medium">{p.nama}</TableCell>
-                      <TableCell>{p.nik || "-"}</TableCell>
-                      <TableCell>{p.jabatan || "-"}</TableCell>
-                      <TableCell className="text-right">
-                        <RowActionMenu
-                          ariaLabel={`Menu aksi ${p.nama}`}
-                          detailHref={`/master-data/personel/${p.id}`}
-                          onEdit={() => {
-                            setPrsEditId(p.id);
-                            setPrsNama(p.nama);
-                            setPrsNik(p.nik);
-                            setPrsJabatan(p.jabatan);
-                            setPrsDialogOpen(true);
-                          }}
-                          onDelete={() => void deleteEntity("personels", p.id)}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  prsTable.pagedRows.map((p) => {
+                    const pmLops = data.lops.filter((l) => l.pmPersonelId === p.id);
+                    return (
+                      <TableRow key={p.id}>
+                        <TableCell className="font-medium">{p.nama}</TableCell>
+                        <TableCell>{p.nik || "-"}</TableCell>
+                        <TableCell>{p.jabatan || "-"}</TableCell>
+                        <TableCell>
+                          {pmLops.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">-</span>
+                          ) : (
+                            <Badge variant="secondary" className="font-mono text-[10px]">
+                              {pmLops.length} LOP
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setAssignModal({
+                                  entity: "personels",
+                                  id: p.id,
+                                  title: `Atur LOP (PM) — ${p.nama}`,
+                                  description:
+                                    "Pilih LOP yang menjadikan personel ini sebagai Project Manager (PM).",
+                                  initialLopIds: pmLops.map((l) => l.id),
+                                })
+                              }
+                              className="h-7 px-2 text-xs"
+                            >
+                              <MapPin className="mr-1 h-3 w-3" />
+                              Atur LOP
+                            </Button>
+                            <RowActionMenu
+                              ariaLabel={`Menu aksi ${p.nama}`}
+                              detailHref={`/master-data/personel/${p.id}`}
+                              onEdit={() => {
+                                setPrsEditId(p.id);
+                                setPrsNama(p.nama);
+                                setPrsNik(p.nik);
+                                setPrsJabatan(p.jabatan);
+                                setPrsLopIds(pmLops.map((l) => l.id));
+                                setPrsDialogOpen(true);
+                              }}
+                              onDelete={() => void deleteEntity("personels", p.id)}
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center text-muted-foreground">
+                    <TableCell colSpan={5} className="text-center text-muted-foreground">
                       Belum ada data Personel yang cocok.
                     </TableCell>
                   </TableRow>
@@ -769,11 +959,11 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
           </div>
 
           <Dialog open={prsDialogOpen} onOpenChange={setPrsDialogOpen}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle>{prsEditId ? "Edit Personel" : "Tambah Personel"}</DialogTitle>
                 <DialogDescription>
-                  Masukkan nama lengkap, NIK, dan jabatan personel.
+                  Masukkan nama lengkap, NIK, jabatan personel, serta LOP yang ditangani sebagai PM.
                 </DialogDescription>
               </DialogHeader>
               <form
@@ -781,7 +971,12 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                   e.preventDefault();
                   void saveEntity(
                     "personels",
-                    { nama: prsNama, nik: prsNik, jabatan: prsJabatan },
+                    {
+                      nama: prsNama,
+                      nik: prsNik,
+                      jabatan: prsJabatan,
+                      assignLopIds: prsLopIds,
+                    },
                     prsEditId,
                     () => {
                       setPrsDialogOpen(false);
@@ -825,6 +1020,13 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
                     onChange={(e) => setPrsJabatan(e.target.value)}
                   />
                 </div>
+                <LopMultiSelectChecklist
+                  label="Tetapkan sbg PM pada LOP (Opsional)"
+                  lops={data.lops}
+                  selectedIds={prsLopIds}
+                  onChange={setPrsLopIds}
+                  compact
+                />
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setPrsDialogOpen(false)}>
                     Batal
@@ -1072,6 +1274,44 @@ export function DokumenMasterManager({ section }: { section: DokumenMasterSectio
             </DialogContent>
           </Dialog>
         </>
+      )}
+
+      {assignModal && (
+        <AssignLopDialog
+          key={`${assignModal.entity}-${assignModal.id}`}
+          open
+          onOpenChange={(open) => !open && setAssignModal(null)}
+          entity={assignModal.entity}
+          entityId={assignModal.id}
+          title={assignModal.title}
+          description={assignModal.description}
+          lops={data.lops}
+          initialLopIds={assignModal.initialLopIds}
+          suratPesanans={
+            assignModal.entity === "kontraks" ? data.suratPesanans : undefined
+          }
+          initialSpIds={assignModal.initialSpIds}
+          getHintBadge={(l) => {
+            if (
+              assignModal.entity === "suratPesanans" &&
+              l.suratPesananId &&
+              l.suratPesananId !== assignModal.id
+            ) {
+              const other = data.suratPesanans.find((s) => s.id === l.suratPesananId);
+              return other ? `Saat ini: ${other.noSp}` : null;
+            }
+            if (
+              assignModal.entity === "kontraks" &&
+              l.kontrakId &&
+              l.kontrakId !== assignModal.id
+            ) {
+              const other = data.kontraks.find((k) => k.id === l.kontrakId);
+              return other ? `Saat ini: ${other.noKhs}` : null;
+            }
+            return null;
+          }}
+          onSaved={reload}
+        />
       )}
     </div>
   );

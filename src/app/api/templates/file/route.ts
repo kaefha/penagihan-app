@@ -1,6 +1,9 @@
 import fs from "fs/promises";
 import { NextResponse } from "next/server";
-import { buildBaTokenMapForLop } from "@/lib/ba-docx-generator";
+import {
+  appendSurveyAppendicesToDocxBuffer,
+  buildBaTokenMapForLop,
+} from "@/lib/ba-docx-generator";
 import { convertDocxBufferToPdf } from "@/lib/docx-to-pdf";
 import { readDb } from "@/lib/local-db";
 import { readLopDetail } from "@/lib/lop-detail-db";
@@ -50,6 +53,16 @@ export async function GET(request: Request) {
           customTokens: db.customTokens,
         });
         buf = await renderDocxFromTemplateBuffer(buf, tokenMap);
+        if (target.docType === "ba-survei") {
+          buf = await appendSurveyAppendicesToDocxBuffer({
+            baseDocxBuf: buf,
+            lopId: lop.id,
+            detail,
+            includeBoq: target.manifest?.includeBoq ?? true,
+            includeEvidence: target.manifest?.includeEvidence ?? true,
+            surveyEvidence: target.manifest?.surveyEvidence,
+          });
+        }
         const safeLop = lop.name
           .replace(/[^a-zA-Z0-9._-]+/g, "_")
           .replace(/^_+|_+$/g, "")

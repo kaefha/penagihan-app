@@ -2,12 +2,16 @@ import JSZip from "jszip";
 import type {
   CanvasBlock,
   CanvasDocumentModel,
+  CanvasDocumentPatchPayload,
   CanvasImageItem,
+  CanvasImagePatch,
   CanvasPageLayout,
+  CanvasPageMarginPatch,
   CanvasParagraphItem,
   CanvasParagraphPatch,
   CanvasTableBorders,
   CanvasTableCell,
+  CanvasTablePatch,
   CanvasTableRow,
   CanvasTextAlign,
   CanvasTextRun,
@@ -408,6 +412,7 @@ function formatNumberingCounter(counter: number, rule: NumberingLevelRule): stri
 
 function extractParagraphRunsAndDrawings(
   pXml: string,
+  paraIndex: number,
   defaults: {
     fontFamily: string;
     fontSizePt: number;
@@ -426,6 +431,7 @@ function extractParagraphRunsAndDrawings(
   const imageItems: CanvasImageItem[] = [];
   let hasHorizontalRule = false;
   let plainText = "";
+  let drawIdxInPara = 0;
 
   const rSpans = findTopLevelElements(pXml, "w:r");
   for (const rSpan of rSpans) {
@@ -453,6 +459,7 @@ function extractParagraphRunsAndDrawings(
 
     // Gambar DrawingML di dalam run
     for (const dm of rXml.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/g)) {
+      const curDrawIdx = drawIdxInPara++;
       const dXml = dm[0];
       const extMatch = dXml.match(/<wp:extent\s+cx="(\d+)"\s+cy="(\d+)"/);
       const cx = extMatch ? Number(extMatch[1]) : 0;
@@ -465,6 +472,11 @@ function extractParagraphRunsAndDrawings(
         hasHorizontalRule = true;
       } else if (embedId && docMediaMap.has(embedId)) {
         imageItems.push({
+          id: `doc:${paraIndex}:${curDrawIdx}`,
+          targetPart: "body",
+          xmlPath: "word/document.xml",
+          drawIndex: curDrawIdx,
+          paraIndex,
           dataUrl: docMediaMap.get(embedId)!,
           widthPx: Math.max(16, widthPx || 120),
           heightPx: Math.max(8, heightPx || 80),
@@ -478,9 +490,15 @@ function extractParagraphRunsAndDrawings(
         hasHorizontalRule = true;
       }
       for (const im of rXml.matchAll(/\br:id="([^"]+)"/g)) {
+        const curDrawIdx = drawIdxInPara++;
         const dataUrl = docMediaMap.get(im[1]);
         if (dataUrl) {
           imageItems.push({
+            id: `doc-pict:${paraIndex}:${curDrawIdx}`,
+            targetPart: "body",
+            xmlPath: "word/document.xml",
+            drawIndex: curDrawIdx,
+            paraIndex,
             dataUrl,
             widthPx: 140,
             heightPx: 60,
@@ -614,6 +632,7 @@ function parseParagraphItem(
 
   const { runs, plainText, imageItems, hasHorizontalRule } = extractParagraphRunsAndDrawings(
     pXml,
+    paraIndex,
     {
       fontFamily: baseFontFamily,
       fontSizePt: baseFontSizePt,
@@ -623,6 +642,12 @@ function parseParagraphItem(
     },
     docMediaMap
   );
+
+  const fallbackImgAlign: "left" | "center" | "right" =
+    align === "center" || align === "right" ? align : "left";
+  for (const im of imageItems) {
+    if (!im.align) im.align = fallbackImgAlign;
+  }
 
   const nonEmptyRuns = runs.filter((r) => r.text.trim().length > 0);
   const dominantRun = nonEmptyRuns[0] ?? runs[0];
@@ -801,7 +826,9 @@ export async function parseDocxToCanvasModel(docxBuf: Buffer): Promise<CanvasDoc
     const hdrName = target.resolvedPath.split("/").pop() ?? "header1.xml";
     const hdrMedia = await readRelsImageDataMap(zip, `word/_rels/${hdrName}.rels`, "word/");
 
+    let hdrDrawIdx = 0;
     for (const dm of hdrXml.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/g)) {
+      const curIdx = hdrDrawIdx++;
       const dXml = dm[0];
       const embedId = dXml.match(/\br:embed="([^"]+)"/)?.[1];
       if (!embedId) continue;
@@ -824,7 +851,16 @@ export async function parseDocxToCanvasModel(docxBuf: Buffer): Promise<CanvasDoc
             : "left";
 
       headerImages.push(dataUrl);
-      headerItems.push({ dataUrl, widthPx, heightPx, align });
+      headerItems.push({
+        id: `hdr:${target.resolvedPath}:${curIdx}`,
+        targetPart: "header",
+        xmlPath: target.resolvedPath,
+        drawIndex: curIdx,
+        dataUrl,
+        widthPx,
+        heightPx,
+        align,
+      });
     }
     // Render header pertama yang memiliki gambar agar kop tidak ganda untuk dokumen multi-section
     if (headerItems.length > 0) break;
@@ -998,6 +1034,89 @@ function buildUpdatedParagraphXml(
       ? Math.max(14, Math.min(48, Math.round(patch.fontSizePt * 2)))
       : defaultSzHalf;
 
+  if (patch.spaceBeforePt !== undefined || patch.spaceAfterPt !== undefined || patch.lineHeightRatio !== undefined) {
+    const existingSp = nextPPr.match(/<w:spacing\b([^>]*)\/>/)?.[1] ?? "";
+    const curBefore = existingSp.match(/\bw:before="(\d+)"/)?.[1];
+    const curAfter = existingSp.match(/\bw:after="(\d+)"/)?.[1];
+    const curLine = existingSp.match(/\bw:line="(\d+)"/)?.[1];
+
+    const beforeDxa =
+      patch.spaceBeforePt !== undefined
+        ? Math.max(0, Math.round(patch.spaceBeforePt * 20))
+        : curBefore !== undefined
+          ? Number(curBefore)
+          : undefined;
+    const afterDxa =
+      patch.spaceAfterPt !== undefined
+        ? Math.max(0, Math.round(patch.spaceAfterPt * 20))
+        : curAfter !== undefined
+          ? Number(curAfter)
+          : undefined;
+    const lineAuto =
+      patch.lineHeightRatio !== undefined
+        ? Math.max(180, Math.min(720, Math.round(patch.lineHeightRatio * 240)))
+        : curLine !== undefined
+          ? Number(curLine)
+          : undefined;
+
+    const spAttrs = [
+      beforeDxa !== undefined ? `w:before="${beforeDxa}"` : "",
+      afterDxa !== undefined ? `w:after="${afterDxa}"` : "",
+      lineAuto !== undefined ? `w:line="${lineAuto}" w:lineRule="auto"` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const spTag = `<w:spacing ${spAttrs}/>`;
+
+    if (nextPPr) {
+      if (/<w:spacing\b[^>]*\/>/.test(nextPPr)) {
+        nextPPr = nextPPr.replace(/<w:spacing\b[^>]*\/>/, spTag);
+      } else if (/<w:ind\b/.test(nextPPr)) {
+        nextPPr = nextPPr.replace(/<w:ind\b/, `${spTag}<w:ind`);
+      } else if (/<w:jc\b/.test(nextPPr)) {
+        nextPPr = nextPPr.replace(/<w:jc\b/, `${spTag}<w:jc`);
+      } else if (/<w:rPr>/.test(nextPPr)) {
+        nextPPr = nextPPr.replace("<w:rPr>", `${spTag}<w:rPr>`);
+      } else {
+        nextPPr = nextPPr.replace("</w:pPr>", `${spTag}</w:pPr>`);
+      }
+    } else {
+      nextPPr = `<w:pPr>${spTag}</w:pPr>`;
+    }
+  }
+
+  if (patch.indentFirstLinePx !== undefined || patch.indentLeftPx !== undefined) {
+    const existingInd = nextPPr.match(/<w:ind\b([^>]*)\/>/)?.[1] ?? "";
+    const curLeft = existingInd.match(/\bw:left="(\d+)"/)?.[1];
+    const curFirst = existingInd.match(/\bw:firstLine="(\d+)"/)?.[1];
+    const leftDxa =
+      patch.indentLeftPx !== undefined
+        ? Math.max(0, Math.round(patch.indentLeftPx * 15))
+        : curLeft !== undefined
+          ? Number(curLeft)
+          : 0;
+    const firstDxa =
+      patch.indentFirstLinePx !== undefined
+        ? Math.max(0, Math.round(patch.indentFirstLinePx * 15))
+        : curFirst !== undefined
+          ? Number(curFirst)
+          : 0;
+    const indTag = `<w:ind w:left="${leftDxa}" w:firstLine="${firstDxa}"/>`;
+    if (nextPPr) {
+      if (/<w:ind\b[^>]*\/>/.test(nextPPr)) {
+        nextPPr = nextPPr.replace(/<w:ind\b[^>]*\/>/, indTag);
+      } else if (/<w:jc\b/.test(nextPPr)) {
+        nextPPr = nextPPr.replace(/<w:jc\b/, `${indTag}<w:jc`);
+      } else if (/<w:rPr>/.test(nextPPr)) {
+        nextPPr = nextPPr.replace("<w:rPr>", `${indTag}<w:rPr>`);
+      } else {
+        nextPPr = nextPPr.replace("</w:pPr>", `${indTag}</w:pPr>`);
+      }
+    } else {
+      nextPPr = `<w:pPr>${indTag}</w:pPr>`;
+    }
+  }
+
   if (patch.align) {
     if (nextPPr) {
       if (/<w:jc\s+w:val="[^"]+"\s*\/>/.test(nextPPr)) {
@@ -1051,84 +1170,374 @@ function buildUpdatedParagraphXml(
   return `${openP}${nextPPr}${runsXml}</w:p>`;
 }
 
-/**
- * Terapkan perubahan teks & pemformatan dari editor canvas ke `word/document.xml` tanpa merusak struktur Word.
- */
-export async function applyCanvasPatchesToDocxBuffer(
-  docxBuf: Buffer,
-  patches: CanvasParagraphPatch[]
-): Promise<Buffer> {
-  if (patches.length === 0) return docxBuf;
+function patchSingleDrawingXml(dXml: string, patch: CanvasImagePatch): string {
+  const cx = Math.max(9525, Math.round(patch.widthPx * 9525));
+  const cy = Math.max(9525, Math.round(patch.heightPx * 9525));
 
-  const patchMap = new Map<number, CanvasParagraphPatch>();
-  for (const p of patches) {
-    if (Number.isInteger(p.paraIndex) && p.paraIndex >= 0) {
-      patchMap.set(p.paraIndex, p);
+  let updated = dXml.replace(
+    /<wp:extent\s+cx="\d+"\s+cy="\d+"\s*\/>/,
+    `<wp:extent cx="${cx}" cy="${cy}"/>`
+  );
+
+  // Perbarui hanya <a:ext cx="..." cy="..."/> di dalam <a:xfrm> (bukan <a:ext uri="..."/>)
+  updated = updated.replace(
+    /(<a:xfrm\b[^>]*>[\s\S]*?)<a:ext\s+cx="\d+"\s+cy="\d+"\s*\/>([\s\S]*?<\/a:xfrm>)/,
+    `$1<a:ext cx="${cx}" cy="${cy}"/>$2`
+  );
+
+  if (patch.align && /<wp:positionH\b/.test(updated)) {
+    updated = updated.replace(
+      /<wp:positionH\b[^>]*>[\s\S]*?<\/wp:positionH>/,
+      `<wp:positionH relativeFrom="margin"><wp:align>${patch.align}</wp:align></wp:positionH>`
+    );
+  }
+
+  return updated;
+}
+
+function patchParagraphAlignXml(
+  pXml: string,
+  align: "left" | "center" | "right"
+): string {
+  const jcTag = `<w:jc w:val="${align}"/>`;
+  if (/<w:pPr>[\s\S]*?<\/w:pPr>/.test(pXml)) {
+    return pXml.replace(/<w:pPr>([\s\S]*?)<\/w:pPr>/, (_m, inner: string) => {
+      const updatedInner = /<w:jc\b[^>]*\/>/.test(inner)
+        ? inner.replace(/<w:jc\b[^>]*\/>/, jcTag)
+        : `${inner}${jcTag}`;
+      return `<w:pPr>${updatedInner}</w:pPr>`;
+    });
+  }
+  return pXml.replace(/^(<w:p\b[^>]*>)/, `$1<w:pPr>${jcTag}</w:pPr>`);
+}
+
+function patchDrawingsInXml(
+  xml: string,
+  targetDrawMap: Map<number, CanvasImagePatch>
+): string {
+  if (targetDrawMap.size === 0) return xml;
+  let drawCounter = 0;
+  return xml.replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, (match) => {
+    const idx = drawCounter++;
+    const patch = targetDrawMap.get(idx);
+    return patch ? patchSingleDrawingXml(match, patch) : match;
+  });
+}
+
+function patchSingleTableXml(tblXml: string, patch: CanvasTablePatch): string {
+  let out = tblXml;
+
+  if (Array.isArray(patch.colWidths) && patch.colWidths.length > 0) {
+    const cleanCols = patch.colWidths.map((w) => Math.max(120, Math.round(w)));
+    const totalDxa = cleanCols.reduce((a, b) => a + b, 0);
+
+    out = out.replace(
+      /(<w:tblPr>[\s\S]*?)<w:tblW\b[^>]*\/>([\s\S]*?<\/w:tblPr>)/,
+      `$1<w:tblW w:w="${totalDxa}" w:type="dxa"/>$2`
+    );
+
+    const newGrid = `<w:tblGrid>${cleanCols.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>`;
+    out = out.replace(/<w:tblGrid>[\s\S]*?<\/w:tblGrid>/, newGrid);
+
+    const trSpans = findTopLevelElements(out, "w:tr");
+    let rebuiltTbl = "";
+    let cursor = 0;
+
+    for (const trSpan of trSpans) {
+      rebuiltTbl += out.slice(cursor, trSpan.start);
+      let trXml = trSpan.xml;
+      const tcSpans = findTopLevelElements(trXml, "w:tc");
+      let colPos = 0;
+      let rebuiltTr = "";
+      let trCur = 0;
+
+      for (const tcSpan of tcSpans) {
+        rebuiltTr += trXml.slice(trCur, tcSpan.start);
+        let tcXml = tcSpan.xml;
+        const gridSpanM = tcXml.match(/<w:gridSpan\s+w:val="(\d+)"/);
+        const span = gridSpanM ? Math.max(1, Number(gridSpanM[1])) : 1;
+        let cellDxa = 0;
+        for (let k = 0; k < span; k += 1) {
+          cellDxa += cleanCols[colPos + k] ?? cleanCols[cleanCols.length - 1] ?? 1000;
+        }
+        colPos += span;
+
+        if (/<w:tcW\b[^>]*\/>/.test(tcXml)) {
+          tcXml = tcXml.replace(/<w:tcW\b[^>]*\/>/, `<w:tcW w:w="${cellDxa}" w:type="dxa"/>`);
+        }
+        rebuiltTr += tcXml;
+        trCur = tcSpan.end;
+      }
+      trXml = rebuiltTr + trXml.slice(trCur);
+      rebuiltTbl += trXml;
+      cursor = trSpan.end;
+    }
+    out = rebuiltTbl + out.slice(cursor);
+  }
+
+  if (Array.isArray(patch.rowHeightsPx) && patch.rowHeightsPx.length > 0) {
+    const heightMap = new Map<number, number>();
+    for (const rh of patch.rowHeightsPx) {
+      if (Number.isInteger(rh.rowIndex) && rh.heightPx > 0) {
+        heightMap.set(rh.rowIndex, Math.max(60, Math.round(rh.heightPx * 15)));
+      }
+    }
+    if (heightMap.size > 0) {
+      const trSpans = findTopLevelElements(out, "w:tr");
+      let rebuilt = "";
+      let cur = 0;
+      for (let rIdx = 0; rIdx < trSpans.length; rIdx += 1) {
+        const span = trSpans[rIdx];
+        const targetDxa = heightMap.get(rIdx);
+        if (!targetDxa) continue;
+        rebuilt += out.slice(cur, span.start);
+        let trXml = span.xml;
+        const trHeightTag = `<w:trHeight w:val="${targetDxa}"/>`;
+        if (/<w:trPr>[\s\S]*?<\/w:trPr>/.test(trXml)) {
+          trXml = /<w:trHeight\b[^>]*\/>/.test(trXml)
+            ? trXml.replace(/<w:trHeight\b[^>]*\/>/, trHeightTag)
+            : trXml.replace("</w:trPr>", `${trHeightTag}</w:trPr>`);
+        } else {
+          trXml = trXml.replace(/^<w:tr\b[^>]*>/, (open) => `${open}<w:trPr>${trHeightTag}</w:trPr>`);
+        }
+        rebuilt += trXml;
+        cur = span.end;
+      }
+      out = rebuilt + out.slice(cur);
     }
   }
-  if (patchMap.size === 0) return docxBuf;
+
+  return out;
+}
+
+function patchPageMarginsInDocXml(docXml: string, mar: CanvasPageMarginPatch): string {
+  const topDxa = Math.max(180, Math.round(mar.marginTopPx * 15));
+  const rightDxa = Math.max(180, Math.round(mar.marginRightPx * 15));
+  const bottomDxa = Math.max(180, Math.round(mar.marginBottomPx * 15));
+  const leftDxa = Math.max(180, Math.round(mar.marginLeftPx * 15));
+
+  return docXml.replace(/<w:pgMar\b([^>]*)\/>/g, (_full, attrs: string) => {
+    let next = attrs;
+    const setAttr = (name: string, val: number) => {
+      const re = new RegExp(`\\bw:${name}="\\d+"`);
+      if (re.test(next)) next = next.replace(re, `w:${name}="${val}"`);
+      else next += ` w:${name}="${val}"`;
+    };
+    setAttr("top", topDxa);
+    setAttr("right", rightDxa);
+    setAttr("bottom", bottomDxa);
+    setAttr("left", leftDxa);
+    return `<w:pgMar${next}/>`;
+  });
+}
+
+/**
+ * Terapkan patch gabungan (teks/gaya paragraf, ukuran gambar header/body, ukuran kolom/baris tabel, & margin halaman) ke `.docx`.
+ */
+export async function applyCanvasEditsToDocxBuffer(
+  docxBuf: Buffer,
+  payload: CanvasDocumentPatchPayload
+): Promise<Buffer> {
+  const paragraphs = payload.paragraphs ?? [];
+  const images = payload.images ?? [];
+  const tables = payload.tables ?? [];
+  const pageMargin = payload.pageMargin;
+
+  if (
+    paragraphs.length === 0 &&
+    images.length === 0 &&
+    tables.length === 0 &&
+    !pageMargin
+  ) {
+    return docxBuf;
+  }
 
   const zip = await JSZip.loadAsync(docxBuf);
   const docFile = zip.file("word/document.xml");
   if (!docFile) return docxBuf;
 
-  const docXml = await docFile.async("string");
+  let docXml = await docFile.async("string");
   const bodyStart = docXml.indexOf("<w:body>");
   const bodyEnd = docXml.lastIndexOf("</w:body>");
-  if (bodyStart < 0 || bodyEnd <= bodyStart) return docxBuf;
+  if (bodyStart >= 0 && bodyEnd > bodyStart) {
+    let bodyXml = docXml.slice(bodyStart + 8, bodyEnd);
 
-  const bodyXml = docXml.slice(bodyStart + 8, bodyEnd);
-
-  const orderedParaSpans: ElementSpan[] = [];
-  const topTables = findTopLevelElements(bodyXml, "w:tbl");
-  const topParas = findTopLevelElements(bodyXml, "w:p").filter(
-    (p) => !topTables.some((t) => p.start >= t.start && p.end <= t.end)
-  );
-
-  const ordered = [
-    ...topTables.map((span) => ({ type: "table" as const, span })),
-    ...topParas.map((span) => ({ type: "para" as const, span })),
-  ].sort((a, b) => a.span.start - b.span.start);
-
-  for (const item of ordered) {
-    if (item.type === "para") {
-      orderedParaSpans.push(item.span);
-      continue;
-    }
-    const tblStart = item.span.start;
-    const tblXml = item.span.xml;
-    for (const trSpan of findTopLevelElements(tblXml, "w:tr")) {
-      const trAbsStart = tblStart + trSpan.start;
-      for (const tcSpan of findTopLevelElements(trSpan.xml, "w:tc")) {
-        const tcAbsStart = trAbsStart + tcSpan.start;
-        for (const pSpan of findTopLevelElements(tcSpan.xml, "w:p")) {
-          orderedParaSpans.push({
-            start: tcAbsStart + pSpan.start,
-            end: tcAbsStart + pSpan.end,
-            xml: pSpan.xml,
-          });
+    // 1. Terapkan patch paragraf
+    if (paragraphs.length > 0) {
+      const patchMap = new Map<number, CanvasParagraphPatch>();
+      for (const p of paragraphs) {
+        if (Number.isInteger(p.paraIndex) && p.paraIndex >= 0) {
+          patchMap.set(p.paraIndex, p);
         }
       }
+
+      if (patchMap.size > 0) {
+        const orderedParaSpans: ElementSpan[] = [];
+        const topTables = findTopLevelElements(bodyXml, "w:tbl");
+        const topParas = findTopLevelElements(bodyXml, "w:p").filter(
+          (p) => !topTables.some((t) => p.start >= t.start && p.end <= t.end)
+        );
+        const ordered = [
+          ...topTables.map((span) => ({ type: "table" as const, span })),
+          ...topParas.map((span) => ({ type: "para" as const, span })),
+        ].sort((a, b) => a.span.start - b.span.start);
+
+        for (const item of ordered) {
+          if (item.type === "para") {
+            orderedParaSpans.push(item.span);
+            continue;
+          }
+          const tblStart = item.span.start;
+          const tblXml = item.span.xml;
+          for (const trSpan of findTopLevelElements(tblXml, "w:tr")) {
+            const trAbsStart = tblStart + trSpan.start;
+            for (const tcSpan of findTopLevelElements(trSpan.xml, "w:tc")) {
+              const tcAbsStart = trAbsStart + tcSpan.start;
+              for (const pSpan of findTopLevelElements(tcSpan.xml, "w:p")) {
+                orderedParaSpans.push({
+                  start: tcAbsStart + pSpan.start,
+                  end: tcAbsStart + pSpan.end,
+                  xml: pSpan.xml,
+                });
+              }
+            }
+          }
+        }
+
+        let updatedBody = "";
+        let cursor = 0;
+        for (let idx = 0; idx < orderedParaSpans.length; idx += 1) {
+          const span = orderedParaSpans[idx];
+          const patch = patchMap.get(idx);
+          if (!patch) continue;
+          updatedBody += bodyXml.slice(cursor, span.start);
+          updatedBody += buildUpdatedParagraphXml(span.xml, patch);
+          cursor = span.end;
+        }
+        updatedBody += bodyXml.slice(cursor);
+        bodyXml = updatedBody;
+      }
     }
+
+    // 2. Terapkan patch gambar di dalam paragraf body (id format: doc:<paraIndex>:<drawIdx>)
+    const bodyImgPatches = images.filter(
+      (img) => img.id.startsWith("doc:") && img.id.split(":").length === 3
+    );
+    if (bodyImgPatches.length > 0) {
+      const byPara = new Map<number, Map<number, CanvasImagePatch>>();
+      for (const ip of bodyImgPatches) {
+        const [, pStr, dStr] = ip.id.split(":");
+        const pIdx = Number(pStr);
+        const dIdx = Number(dStr);
+        if (!byPara.has(pIdx)) byPara.set(pIdx, new Map());
+        byPara.get(pIdx)!.set(dIdx, ip);
+      }
+
+      const orderedParaSpans: ElementSpan[] = [];
+      const topTables = findTopLevelElements(bodyXml, "w:tbl");
+      const topParas = findTopLevelElements(bodyXml, "w:p").filter(
+        (p) => !topTables.some((t) => p.start >= t.start && p.end <= t.end)
+      );
+      const ordered = [
+        ...topTables.map((span) => ({ type: "table" as const, span })),
+        ...topParas.map((span) => ({ type: "para" as const, span })),
+      ].sort((a, b) => a.span.start - b.span.start);
+
+      for (const item of ordered) {
+        if (item.type === "para") {
+          orderedParaSpans.push(item.span);
+          continue;
+        }
+        const tblStart = item.span.start;
+        for (const trSpan of findTopLevelElements(item.span.xml, "w:tr")) {
+          const trAbsStart = tblStart + trSpan.start;
+          for (const tcSpan of findTopLevelElements(trSpan.xml, "w:tc")) {
+            const tcAbsStart = trAbsStart + tcSpan.start;
+            for (const pSpan of findTopLevelElements(tcSpan.xml, "w:p")) {
+              orderedParaSpans.push({
+                start: tcAbsStart + pSpan.start,
+                end: tcAbsStart + pSpan.end,
+                xml: pSpan.xml,
+              });
+            }
+          }
+        }
+      }
+
+      let updatedBody = "";
+      let cursor = 0;
+      for (let idx = 0; idx < orderedParaSpans.length; idx += 1) {
+        const dMap = byPara.get(idx);
+        if (!dMap) continue;
+        const span = orderedParaSpans[idx];
+        let nextParaXml = patchDrawingsInXml(span.xml, dMap);
+        // Untuk gambar <wp:inline> di body, perbarui perataan paragraf <w:jc> bila align diatur
+        if (!/<wp:positionH\b/.test(nextParaXml)) {
+          for (const ip of dMap.values()) {
+            if (ip.align) {
+              nextParaXml = patchParagraphAlignXml(nextParaXml, ip.align);
+            }
+          }
+        }
+        updatedBody += bodyXml.slice(cursor, span.start);
+        updatedBody += nextParaXml;
+        cursor = span.end;
+      }
+      updatedBody += bodyXml.slice(cursor);
+      bodyXml = updatedBody;
+    }
+
+    // 3. Terapkan patch ukuran kolom & tinggi baris tabel
+    if (tables.length > 0) {
+      const tblMap = new Map<number, CanvasTablePatch>();
+      for (const tp of tables) {
+        if (Number.isInteger(tp.tableIndex) && tp.tableIndex >= 0) {
+          tblMap.set(tp.tableIndex, tp);
+        }
+      }
+      if (tblMap.size > 0) {
+        const topTables = findTopLevelElements(bodyXml, "w:tbl");
+        let updatedBody = "";
+        let cursor = 0;
+        for (let tIdx = 0; tIdx < topTables.length; tIdx += 1) {
+          const patch = tblMap.get(tIdx);
+          if (!patch) continue;
+          const span = topTables[tIdx];
+          updatedBody += bodyXml.slice(cursor, span.start);
+          updatedBody += patchSingleTableXml(span.xml, patch);
+          cursor = span.end;
+        }
+        updatedBody += bodyXml.slice(cursor);
+        bodyXml = updatedBody;
+      }
+    }
+
+    docXml = docXml.slice(0, bodyStart + 8) + bodyXml + docXml.slice(bodyEnd);
   }
 
-  let updatedBody = "";
-  let cursor = 0;
-
-  for (let idx = 0; idx < orderedParaSpans.length; idx += 1) {
-    const span = orderedParaSpans[idx];
-    const patch = patchMap.get(idx);
-    if (!patch) continue;
-
-    updatedBody += bodyXml.slice(cursor, span.start);
-    updatedBody += buildUpdatedParagraphXml(span.xml, patch);
-    cursor = span.end;
+  // 4. Terapkan patch margin halaman
+  if (pageMargin) {
+    docXml = patchPageMarginsInDocXml(docXml, pageMargin);
   }
-  updatedBody += bodyXml.slice(cursor);
+  zip.file("word/document.xml", docXml);
 
-  const nextDocXml =
-    docXml.slice(0, bodyStart + 8) + updatedBody + docXml.slice(bodyEnd);
-  zip.file("word/document.xml", nextDocXml);
+  // 5. Terapkan patch ukuran/posisi logo pada header XML (id format: hdr:<xmlPath>:<drawIdx>)
+  const hdrByPath = new Map<string, Map<number, CanvasImagePatch>>();
+  for (const ip of images) {
+    if (!ip.id.startsWith("hdr:")) continue;
+    const parts = ip.id.split(":");
+    if (parts.length !== 3) continue;
+    const xmlPath = parts[1];
+    const drawIdx = Number(parts[2]);
+    if (!hdrByPath.has(xmlPath)) hdrByPath.set(xmlPath, new Map());
+    hdrByPath.get(xmlPath)!.set(drawIdx, ip);
+  }
+  for (const [xmlPath, dMap] of hdrByPath.entries()) {
+    const hdrFile = zip.file(xmlPath);
+    if (!hdrFile) continue;
+    const hdrXml = await hdrFile.async("string");
+    zip.file(xmlPath, patchDrawingsInXml(hdrXml, dMap));
+  }
 
   const cleanZip = new JSZip();
   for (const name of Object.keys(zip.files)) {
@@ -1138,4 +1547,14 @@ export async function applyCanvasPatchesToDocxBuffer(
   }
 
   return cleanZip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+}
+
+/**
+ * Terapkan perubahan teks & pemformatan dari editor canvas ke `word/document.xml` tanpa merusak struktur Word.
+ */
+export async function applyCanvasPatchesToDocxBuffer(
+  docxBuf: Buffer,
+  patches: CanvasParagraphPatch[]
+): Promise<Buffer> {
+  return applyCanvasEditsToDocxBuffer(docxBuf, { paragraphs: patches });
 }

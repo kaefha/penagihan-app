@@ -1,15 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo } from "react";
 import { Check, FilePlus2, Loader2, Trash2 } from "lucide-react";
 import type {
   LopDocReadiness,
   LopGeneratedDoc,
   LopProjectDetail,
+  MasterDistrict,
   MasterKontrak,
   MasterLop,
+  MasterMandor,
+  MasterPelaksana,
   MasterPenandatangan,
   MasterPersonel,
+  MasterSto,
   MasterSuratPesanan,
   VerificationStageStatus,
 } from "@/types/opname";
@@ -27,6 +32,7 @@ import {
 import { formatRp } from "@/components/master-data/master-helpers";
 import { computeBoqTotals } from "../boq-io";
 import { DOC_READINESS_ITEMS, getVerificationBadgeClass } from "../lop-helpers";
+import { LopTokenOverridesCard } from "./LopTokenOverridesCard";
 
 function formatTanggalIndo(raw?: string): string {
   if (!raw) return "-";
@@ -49,11 +55,16 @@ interface LopDetailLocationTabProps {
   lop: MasterLop;
   sp: MasterSuratPesanan | null;
   kontrak: MasterKontrak | null;
+  district?: MasterDistrict | null;
+  stoObj?: MasterSto | null;
+  mandor?: MasterMandor | null;
+  pelaksanaObj?: MasterPelaksana | null;
   personels: MasterPersonel[];
   penandatangans: MasterPenandatangan[];
   detail: LopProjectDetail;
   savingLop: boolean;
   onUpdateLop: (patch: Partial<MasterLop>) => Promise<void>;
+  onSaveDetailPatch?: (patch: Partial<LopProjectDetail>) => Promise<void>;
 }
 
 /**
@@ -63,12 +74,25 @@ export function LopDetailLocationTab({
   lop,
   sp,
   kontrak,
+  district,
+  stoObj,
+  mandor,
+  pelaksanaObj,
   personels,
   penandatangans,
   detail,
   savingLop,
   onUpdateLop,
+  onSaveDetailPatch,
 }: LopDetailLocationTabProps) {
+  const resolvedDistrict = district?.name || lop.area || "-";
+  const resolvedSto = stoObj
+    ? stoObj.name && stoObj.name !== stoObj.code
+      ? `${stoObj.code} (${stoObj.name})`
+      : stoObj.code
+    : lop.sto || "-";
+  const resolvedPelaksana = pelaksanaObj?.name || lop.pelaksana || "PT. TELKOM AKSES";
+  const resolvedMandor = mandor?.name || lop.subcon || "-";
   const personelMap = useMemo(
     () => new Map(personels.map((p) => [p.id, p])),
     [personels]
@@ -170,10 +194,10 @@ export function LopDetailLocationTab({
   const aStatus: VerificationStageStatus = lop.verifAdmin ?? "menunggu";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Pratinjau Kop Dokumen */}
       <Card>
-        <CardContent className="space-y-2.5 pt-4">
+        <CardContent className="space-y-2">
           <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
             Pratinjau Kop Dokumen
           </p>
@@ -205,30 +229,47 @@ export function LopDetailLocationTab({
               </p>
               <p>
                 <span className="text-muted-foreground">District: </span>
-                <span className="font-medium">{lop.area || "-"}</span>
+                <span className="font-medium">{resolvedDistrict}</span>
               </p>
               <p>
                 <span className="text-muted-foreground">Pelaksana: </span>
-                <span className="font-medium">{lop.pelaksana || "PT. TELKOM AKSES"}</span>
+                <span className="font-medium">{resolvedPelaksana}</span>
               </p>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Bento Grid: Data Lokasi + SP / Subcon / Nilai BOQ */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* Bento Grid: Data Lokasi + SP / Mandor / Nilai BOQ */}
+      <div className="grid gap-3 lg:grid-cols-2">
         <Card>
-          <CardContent className="space-y-3 pt-4">
-            <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-              Data Lokasi
-            </p>
+          <CardContent className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                Data Lokasi
+              </p>
+              <div className="flex items-center gap-2 text-[11px]">
+                <Link
+                  href="/master-data/sto"
+                  className="text-primary hover:underline"
+                >
+                  Master STO
+                </Link>
+                <span className="text-muted-foreground">·</span>
+                <Link
+                  href="/master-data/district"
+                  className="text-primary hover:underline"
+                >
+                  Master District
+                </Link>
+              </div>
+            </div>
             <dl className="space-y-2 text-xs">
               {[
                 ["ID IHLD", lop.idIhld || "-"],
                 ["ZRMM", lop.zrmm || lop.name || "-"],
-                ["STO", lop.sto || "-"],
-                ["District", lop.area || "-"],
+                ["STO", resolvedSto],
+                ["District", resolvedDistrict],
                 ["PID", lop.pid || "-"],
                 ["WBS", lop.wbs || "-"],
               ].map(([label, val]) => (
@@ -241,12 +282,29 @@ export function LopDetailLocationTab({
           </CardContent>
         </Card>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           <Card>
-            <CardContent className="space-y-1.5 pt-4">
-              <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-                Surat Pesanan
-              </p>
+            <CardContent className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                  Surat Pesanan
+                </p>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <Link
+                    href="/master-data/surat-pesanan"
+                    className="text-primary hover:underline"
+                  >
+                    Master SP
+                  </Link>
+                  <span className="text-muted-foreground">·</span>
+                  <Link
+                    href="/master-data/kontrak"
+                    className="text-primary hover:underline"
+                  >
+                    Master Kontrak
+                  </Link>
+                </div>
+              </div>
               <p className="font-mono text-xs font-semibold">{sp?.noSp || "-"}</p>
               <p className="text-xs text-muted-foreground">{sp?.pekerjaan || "Belum ada SP terkait"}</p>
               {kontrak && (
@@ -258,16 +316,27 @@ export function LopDetailLocationTab({
           </Card>
 
           <Card>
-            <CardContent className="space-y-1 pt-4">
-              <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-                Subcon
-              </p>
-              <p className="text-xs font-medium">{lop.subcon || "-"}</p>
+            <CardContent className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                  Mandor
+                </p>
+                <Link
+                  href={mandor ? `/master-data/mandor/${mandor.id}` : "/master-data/mandor"}
+                  className="text-[11px] text-primary hover:underline"
+                >
+                  {mandor ? "Detail Mandor" : "Master Mandor"}
+                </Link>
+              </div>
+              <p className="text-xs font-medium">{resolvedMandor}</p>
+              {mandor?.noTelp && (
+                <p className="text-[11px] text-muted-foreground">Telp: {mandor.noTelp}</p>
+              )}
             </CardContent>
           </Card>
 
           <Card>
-            <CardContent className="space-y-2 pt-4">
+            <CardContent className="space-y-2">
               <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
                 Nilai BOQ (Aktual)
               </p>
@@ -297,7 +366,7 @@ export function LopDetailLocationTab({
 
       {/* Penanda Tangan */}
       <Card>
-        <CardContent className="space-y-3 pt-4">
+        <CardContent className="space-y-2.5">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
               Penanda Tangan — {filledSignersCount}/{penandatangans.length} Slot Terisi
@@ -412,7 +481,7 @@ export function LopDetailLocationTab({
 
       {/* Verifikasi Dokumen - Dua Tahap */}
       <Card>
-        <CardContent className="space-y-3 pt-4">
+        <CardContent className="space-y-2.5">
           <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
             Verifikasi Dokumen — Dua Tahap
           </p>
@@ -478,7 +547,7 @@ export function LopDetailLocationTab({
 
       {/* Kesiapan Dokumen */}
       <Card>
-        <CardContent className="space-y-3 pt-4">
+        <CardContent className="space-y-2.5">
           <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
             Kesiapan Dokumen
           </p>
@@ -549,9 +618,20 @@ export function LopDetailLocationTab({
         </CardContent>
       </Card>
 
+      {/* Data Perizinan & Token Dokumen */}
+      <LopTokenOverridesCard
+        lop={lop}
+        district={district}
+        mandor={mandor}
+        pelaksanaObj={pelaksanaObj}
+        pm={lop.pmPersonelId ? (personelMap.get(lop.pmPersonelId) ?? null) : null}
+        detail={detail}
+        onSaveDetailPatch={onSaveDetailPatch}
+      />
+
       {/* Dokumen */}
       <Card>
-        <CardContent className="space-y-3 pt-4">
+        <CardContent className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
               Dokumen ({generatedDocs.length})

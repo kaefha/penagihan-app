@@ -21,8 +21,11 @@ export function AppHeader() {
     <header className="flex h-[64px] shrink-0 items-center justify-between border-b bg-background px-6">
       <div className="flex items-center gap-2">
         <SidebarTrigger className="-ml-1" />
-        <Separator orientation="vertical" className="mr-2 h-4" />
-        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm">
+        <Separator
+          orientation="vertical"
+          className="mx-1 data-vertical:h-4 data-vertical:self-center"
+        />
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm leading-none">
           {current ? (
             <>
               <span className="text-muted-foreground">{current.group}</span>

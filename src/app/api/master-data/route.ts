@@ -1,16 +1,20 @@
 import { NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/local-db";
 import type {
+  AppDatabase,
   LopDocReadiness,
   LopGeneratedDoc,
   MasterAlatKerja,
   MasterDesignator,
+  MasterDistrict,
   MasterKontrak,
   MasterLop,
   MasterMandor,
   MasterMandorPrice,
+  MasterPelaksana,
   MasterPenandatangan,
   MasterPersonel,
+  MasterSto,
   MasterSuratPesanan,
   VerificationStageStatus,
 } from "@/types/opname";
@@ -19,6 +23,9 @@ export const dynamic = "force-dynamic";
 
 type MasterEntity =
   | "lops"
+  | "districts"
+  | "stos"
+  | "pelaksanas"
   | "designators"
   | "alatKerja"
   | "mandors"
@@ -28,6 +35,15 @@ type MasterEntity =
   | "personels"
   | "penandatangans"
   | "settings";
+
+type AssignableLopEntity =
+  | "suratPesanans"
+  | "kontraks"
+  | "districts"
+  | "stos"
+  | "mandors"
+  | "pelaksanas"
+  | "personels";
 
 function normalizeTokenKey(raw: unknown): string {
   return String(raw || "")
@@ -68,7 +84,8 @@ function normalizeDocReadiness(raw: unknown, fallback?: LopDocReadiness): LopDoc
 function buildLopRecord(
   id: string,
   item: Record<string, unknown>,
-  existing?: MasterLop
+  existing?: MasterLop,
+  db?: AppDatabase
 ): MasterLop {
   const signersRaw =
     typeof item.signers === "object" && item.signers !== null
@@ -86,20 +103,69 @@ function buildLopRecord(
     ? (item.generatedDocs as LopGeneratedDoc[])
     : (existing?.generatedDocs ?? []);
 
+  const districtId = String(item.districtId ?? existing?.districtId ?? "").trim();
+  const stoId = String(item.stoId ?? existing?.stoId ?? "").trim();
+  const pelaksanaId = String(item.pelaksanaId ?? existing?.pelaksanaId ?? "").trim();
+  const mandorId = String(item.mandorId ?? existing?.mandorId ?? "").trim();
+  const suratPesananId = String(item.suratPesananId ?? existing?.suratPesananId ?? "").trim();
+  let kontrakId = String(item.kontrakId ?? existing?.kontrakId ?? "").trim();
+
+  const distObj = districtId ? db?.districts.find((d) => d.id === districtId) : undefined;
+  const stoObj = stoId ? db?.stos.find((s) => s.id === stoId) : undefined;
+  const plkObj = pelaksanaId ? db?.pelaksanas.find((p) => p.id === pelaksanaId) : undefined;
+  const mandorObj = mandorId ? db?.mandors.find((m) => m.id === mandorId) : undefined;
+  const spObj = suratPesananId ? db?.suratPesanans.find((s) => s.id === suratPesananId) : undefined;
+
+  if (!kontrakId && spObj?.kontrakId) {
+    kontrakId = spObj.kontrakId;
+  }
+
+  const area = distObj
+    ? distObj.name
+    : item.districtId !== undefined && districtId === ""
+      ? String(item.area ?? "").trim()
+      : String(item.area ?? existing?.area ?? "").trim();
+
+  const regionInput = String(item.region ?? existing?.region ?? "").trim();
+  const region = regionInput || distObj?.region || "";
+
+  const sto = stoObj
+    ? stoObj.code
+    : item.stoId !== undefined && stoId === ""
+      ? String(item.sto ?? "").trim()
+      : String(item.sto ?? existing?.sto ?? "").trim();
+
+  const pelaksana = plkObj
+    ? plkObj.name
+    : item.pelaksanaId !== undefined && pelaksanaId === ""
+      ? String(item.pelaksana ?? "").trim()
+      : String(item.pelaksana ?? existing?.pelaksana ?? "").trim();
+
+  const subcon = mandorObj
+    ? mandorObj.name
+    : item.mandorId !== undefined && mandorId === ""
+      ? ""
+      : String(item.subcon ?? existing?.subcon ?? "").trim();
+
   return {
     id,
     name: String(item.name ?? existing?.name ?? "").trim(),
-    area: String(item.area ?? existing?.area ?? "").trim(),
-    region: String(item.region ?? existing?.region ?? "").trim(),
+    area,
+    region,
     idIhld: String(item.idIhld ?? existing?.idIhld ?? "").trim(),
     zrmm: String(item.zrmm ?? existing?.zrmm ?? "").trim(),
     pmPersonelId: String(item.pmPersonelId ?? existing?.pmPersonelId ?? "").trim(),
-    sto: String(item.sto ?? existing?.sto ?? "").trim(),
+    districtId,
+    stoId,
+    sto,
     pid: String(item.pid ?? existing?.pid ?? "").trim(),
     wbs: String(item.wbs ?? existing?.wbs ?? "").trim(),
-    pelaksana: String(item.pelaksana ?? existing?.pelaksana ?? "").trim(),
-    suratPesananId: String(item.suratPesananId ?? existing?.suratPesananId ?? "").trim(),
-    subcon: String(item.subcon ?? existing?.subcon ?? "").trim(),
+    pelaksanaId,
+    pelaksana,
+    kontrakId,
+    suratPesananId,
+    mandorId,
+    subcon,
     nilaiSp: item.nilaiSp !== undefined ? Number(item.nilaiSp || 0) : (existing?.nilaiSp ?? 0),
     docReadiness: normalizeDocReadiness(item.docReadiness, existing?.docReadiness),
     verifWaspang:
@@ -119,6 +185,9 @@ export async function GET() {
   const db = await readDb();
   return NextResponse.json({
     lops: db.lops,
+    districts: db.districts,
+    stos: db.stos,
+    pelaksanas: db.pelaksanas,
     designators: db.designators,
     alatKerja: db.alatKerja,
     mandors: db.mandors,
@@ -131,21 +200,350 @@ export async function GET() {
   });
 }
 
+function applyAssignLopsToDb(
+  db: AppDatabase,
+  entity: AssignableLopEntity,
+  targetId: string,
+  lopIds: string[],
+  spIds?: string[]
+): { error?: string } {
+  const existingLopIds = new Set(db.lops.map((l) => l.id));
+  const invalidLop = lopIds.find((lid) => !existingLopIds.has(lid));
+  if (invalidLop) {
+    return { error: "Semua LOP yang dipilih harus sudah terdaftar di Master LOP terlebih dahulu." };
+  }
+  const selectedSet = new Set(lopIds);
+
+  if (entity === "suratPesanans") {
+    const target = db.suratPesanans.find((x) => x.id === targetId);
+    if (!target) return { error: "Surat Pesanan tidak ditemukan." };
+    db.lops = db.lops.map((l) => {
+      if (selectedSet.has(l.id)) {
+        return {
+          ...l,
+          suratPesananId: target.id,
+          kontrakId: target.kontrakId || l.kontrakId || "",
+        };
+      }
+      if (l.suratPesananId === target.id) {
+        return { ...l, suratPesananId: "" };
+      }
+      return l;
+    });
+    return {};
+  }
+
+  if (entity === "kontraks") {
+    const target = db.kontraks.find((x) => x.id === targetId);
+    if (!target) return { error: "Kontrak tidak ditemukan." };
+    if (Array.isArray(spIds)) {
+      const selectedSpSet = new Set(spIds);
+      db.suratPesanans = db.suratPesanans.map((sp) => {
+        if (selectedSpSet.has(sp.id)) return { ...sp, kontrakId: target.id };
+        if (sp.kontrakId === target.id) return { ...sp, kontrakId: "" };
+        return sp;
+      });
+    }
+    db.lops = db.lops.map((l) => {
+      if (selectedSet.has(l.id)) return { ...l, kontrakId: target.id };
+      if (l.kontrakId === target.id) return { ...l, kontrakId: "" };
+      return l;
+    });
+    return {};
+  }
+
+  if (entity === "districts") {
+    const target = db.districts.find((x) => x.id === targetId);
+    if (!target) return { error: "District tidak ditemukan." };
+    db.lops = db.lops.map((l) => {
+      if (selectedSet.has(l.id)) {
+        return {
+          ...l,
+          districtId: target.id,
+          area: target.name,
+          region: target.region || l.region || "",
+        };
+      }
+      if (l.districtId === target.id) {
+        return { ...l, districtId: "", area: "" };
+      }
+      return l;
+    });
+    return {};
+  }
+
+  if (entity === "stos") {
+    const target = db.stos.find((x) => x.id === targetId);
+    if (!target) return { error: "STO tidak ditemukan." };
+    const linkedDist = target.districtId
+      ? db.districts.find((d) => d.id === target.districtId)
+      : undefined;
+    db.lops = db.lops.map((l) => {
+      if (selectedSet.has(l.id)) {
+        return {
+          ...l,
+          stoId: target.id,
+          sto: target.code,
+          ...(linkedDist && !l.districtId
+            ? {
+                districtId: linkedDist.id,
+                area: linkedDist.name,
+                region: linkedDist.region || l.region || "",
+              }
+            : {}),
+        };
+      }
+      if (l.stoId === target.id) {
+        return { ...l, stoId: "", sto: "" };
+      }
+      return l;
+    });
+    return {};
+  }
+
+  if (entity === "mandors") {
+    const target = db.mandors.find((x) => x.id === targetId);
+    if (!target) return { error: "Mandor tidak ditemukan." };
+    db.lops = db.lops.map((l) => {
+      if (selectedSet.has(l.id)) {
+        return { ...l, mandorId: target.id, subcon: target.name };
+      }
+      if (l.mandorId === target.id) {
+        return { ...l, mandorId: "", subcon: "" };
+      }
+      return l;
+    });
+    return {};
+  }
+
+  if (entity === "pelaksanas") {
+    const target = db.pelaksanas.find((x) => x.id === targetId);
+    if (!target) return { error: "Pelaksana tidak ditemukan." };
+    db.lops = db.lops.map((l) => {
+      if (selectedSet.has(l.id)) {
+        return { ...l, pelaksanaId: target.id, pelaksana: target.name };
+      }
+      if (l.pelaksanaId === target.id) {
+        return { ...l, pelaksanaId: "", pelaksana: "" };
+      }
+      return l;
+    });
+    return {};
+  }
+
+  if (entity === "personels") {
+    const target = db.personels.find((x) => x.id === targetId);
+    if (!target) return { error: "Personel tidak ditemukan." };
+    db.lops = db.lops.map((l) => {
+      if (selectedSet.has(l.id)) return { ...l, pmPersonelId: target.id };
+      if (l.pmPersonelId === target.id) return { ...l, pmPersonelId: "" };
+      return l;
+    });
+    return {};
+  }
+
+  return { error: "Entity relasi LOP tidak valid." };
+}
+
+/**
+ * Helper bersama untuk menyalin atau mengimpor baris designator ke Kontrak KHS target ("" = Standar/Umum).
+ */
+function upsertDesignatorsForKontrak(
+  db: AppDatabase,
+  toId: string,
+  rows: Array<{
+    code: string;
+    jenis: string;
+    satuan?: string;
+    hargaSatuan?: number;
+    hargaMaterial: number;
+    hargaJasa: number;
+  }>,
+  overwrite: boolean
+): { createdCount: number; updatedCount: number; skippedCount: number } {
+  let createdCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+  const baseStamp = Date.now();
+
+  rows.forEach((src, i) => {
+    const code = String(src.code || "").trim();
+    const jenis = String(src.jenis || "").trim();
+    if (!code || !jenis) {
+      skippedCount += 1;
+      return;
+    }
+
+    const mat = Number.isFinite(src.hargaMaterial) ? Math.max(0, src.hargaMaterial) : 0;
+    const jasa = Number.isFinite(src.hargaJasa) ? Math.max(0, src.hargaJasa) : 0;
+    const total =
+      typeof src.hargaSatuan === "number" && Number.isFinite(src.hargaSatuan) && src.hargaSatuan > 0
+        ? src.hargaSatuan
+        : mat + jasa;
+
+    const key = code.toLowerCase();
+    const existingIdx = db.designators.findIndex(
+      (d) => (d.kontrakId || "") === toId && d.code.trim().toLowerCase() === key
+    );
+
+    if (existingIdx !== -1) {
+      if (overwrite) {
+        db.designators[existingIdx] = {
+          ...db.designators[existingIdx],
+          jenis,
+          satuan: src.satuan ? src.satuan : db.designators[existingIdx].satuan,
+          hargaSatuan: total,
+          hargaMaterial: mat,
+          hargaJasa: jasa,
+        };
+        updatedCount += 1;
+      } else {
+        skippedCount += 1;
+      }
+      return;
+    }
+
+    db.designators.push({
+      id: `des-${baseStamp}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+      kontrakId: toId,
+      code,
+      jenis,
+      satuan: src.satuan || "-",
+      hargaSatuan: total,
+      hargaMaterial: mat,
+      hargaJasa: jasa,
+    });
+    createdCount += 1;
+  });
+
+  return { createdCount, updatedCount, skippedCount };
+}
+
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
+      action?: string;
       entity: MasterEntity;
-      item: Record<string, unknown>;
+      id?: string;
+      lopIds?: string[];
+      spIds?: string[];
+      fromKontrakId?: string;
+      toKontrakId?: string;
+      kontrakId?: string;
+      overwriteExisting?: boolean;
+      rows?: Array<{
+        code: string;
+        jenis: string;
+        hargaMaterial: number;
+        hargaJasa: number;
+      }>;
+      item?: Record<string, unknown>;
     };
     const db = await readDb();
 
+    if (body.action === "cloneDesignators") {
+      const fromId = String(body.fromKontrakId || "").trim();
+      const toId = String(body.toKontrakId || "").trim();
+      const overwrite = Boolean(body.overwriteExisting);
+      if (fromId === toId) {
+        return NextResponse.json(
+          { error: "KHS sumber dan tujuan tidak boleh sama." },
+          { status: 400 }
+        );
+      }
+      if (toId && !db.kontraks.some((k) => k.id === toId)) {
+        return NextResponse.json({ error: "Kontrak KHS tujuan tidak ditemukan." }, { status: 404 });
+      }
+      const sourceRows = db.designators.filter((d) => (d.kontrakId || "") === fromId);
+      if (sourceRows.length === 0) {
+        return NextResponse.json(
+          { error: "KHS sumber belum memiliki data designator untuk disalin." },
+          { status: 400 }
+        );
+      }
+      const counts = upsertDesignatorsForKontrak(
+        db,
+        toId,
+        sourceRows.map((s) => ({
+          code: s.code,
+          jenis: s.jenis,
+          satuan: s.satuan,
+          hargaSatuan: s.hargaSatuan,
+          hargaMaterial: s.hargaMaterial ?? 0,
+          hargaJasa: s.hargaJasa ?? 0,
+        })),
+        overwrite
+      );
+      await writeDb(db);
+      return NextResponse.json({
+        ok: true,
+        clonedCount: counts.createdCount,
+        updatedCount: counts.updatedCount,
+        skippedCount: counts.skippedCount,
+      });
+    }
+
+    if (body.action === "importDesignators") {
+      const targetKontrakId = String(body.kontrakId || "").trim();
+      if (targetKontrakId && !db.kontraks.some((k) => k.id === targetKontrakId)) {
+        return NextResponse.json({ error: "Kontrak KHS tujuan tidak ditemukan." }, { status: 404 });
+      }
+      const incoming = Array.isArray(body.rows) ? body.rows : [];
+      if (incoming.length === 0) {
+        return NextResponse.json(
+          { error: "Tidak ada baris designator yang valid untuk diunggah." },
+          { status: 400 }
+        );
+      }
+      const counts = upsertDesignatorsForKontrak(
+        db,
+        targetKontrakId,
+        incoming.map((r) => ({
+          code: String(r.code || ""),
+          jenis: String(r.jenis || ""),
+          hargaMaterial: Number(r.hargaMaterial || 0),
+          hargaJasa: Number(r.hargaJasa || 0),
+        })),
+        Boolean(body.overwriteExisting)
+      );
+      await writeDb(db);
+      return NextResponse.json({ ok: true, ...counts });
+    }
+
+    if (body.action === "assignLops") {
+      const targetId = String(body.id || "").trim();
+      const lopIds = Array.isArray(body.lopIds)
+        ? body.lopIds.map((x) => String(x || "").trim()).filter(Boolean)
+        : [];
+      const spIds = Array.isArray(body.spIds)
+        ? body.spIds.map((x) => String(x || "").trim()).filter(Boolean)
+        : undefined;
+      if (!targetId) {
+        return NextResponse.json({ error: "ID entitas wajib diisi." }, { status: 400 });
+      }
+      const res = applyAssignLopsToDb(
+        db,
+        body.entity as AssignableLopEntity,
+        targetId,
+        lopIds,
+        spIds
+      );
+      if (res.error) {
+        return NextResponse.json({ error: res.error }, { status: 400 });
+      }
+      await writeDb(db);
+      return NextResponse.json({ ok: true, assignedCount: lopIds.length });
+    }
+
+    const item = body.item ?? {};
+
     if (body.entity === "settings") {
       db.settings = {
-        retensiPersen: Number(body.item.retensiPersen ?? db.settings.retensiPersen),
+        retensiPersen: Number(item.retensiPersen ?? db.settings.retensiPersen),
         hdpeToleransiPersen: Number(
-          body.item.hdpeToleransiPersen ?? db.settings.hdpeToleransiPersen
+          item.hdpeToleransiPersen ?? db.settings.hdpeToleransiPersen
         ),
-        hdpeHargaPerMeter: Number(body.item.hdpeHargaPerMeter ?? db.settings.hdpeHargaPerMeter),
+        hdpeHargaPerMeter: Number(item.hdpeHargaPerMeter ?? db.settings.hdpeHargaPerMeter),
       };
       await writeDb(db);
       return NextResponse.json({ ok: true, settings: db.settings });
@@ -153,20 +551,56 @@ export async function POST(request: Request) {
 
     const id = `${body.entity}-${Date.now()}`;
     if (body.entity === "lops") {
-      const created = buildLopRecord(id, body.item);
+      const created = buildLopRecord(id, item, undefined, db);
       if (!created.name) {
         return NextResponse.json({ error: "Nama LOP wajib diisi." }, { status: 400 });
       }
       db.lops.push(created);
+    } else if (body.entity === "districts") {
+      const created: MasterDistrict = {
+        id,
+        name: String(item.name || "").trim(),
+        region: String(item.region || "").trim(),
+      };
+      if (!created.name) {
+        return NextResponse.json({ error: "Nama District wajib diisi." }, { status: 400 });
+      }
+      db.districts.push(created);
+    } else if (body.entity === "stos") {
+      const created: MasterSto = {
+        id,
+        code: String(item.code || "").trim().toUpperCase(),
+        name: String(item.name || "").trim(),
+        districtId: String(item.districtId || "").trim(),
+      };
+      if (!created.code) {
+        return NextResponse.json({ error: "Kode STO wajib diisi." }, { status: 400 });
+      }
+      db.stos.push(created);
+    } else if (body.entity === "pelaksanas") {
+      const created: MasterPelaksana = {
+        id,
+        name: String(item.name || "").trim(),
+        keterangan: String(item.keterangan || "").trim(),
+      };
+      if (!created.name) {
+        return NextResponse.json({ error: "Nama Pelaksana wajib diisi." }, { status: 400 });
+      }
+      db.pelaksanas.push(created);
     } else if (body.entity === "designators") {
-      const hargaMaterial = Number(body.item.hargaMaterial ?? 0);
-      const hargaJasa = Number(body.item.hargaJasa ?? 0);
+      const kontrakId = String(item.kontrakId || "").trim();
+      if (kontrakId && !db.kontraks.some((k) => k.id === kontrakId)) {
+        return NextResponse.json({ error: "Kontrak KHS tidak ditemukan." }, { status: 400 });
+      }
+      const hargaMaterial = Number(item.hargaMaterial ?? 0);
+      const hargaJasa = Number(item.hargaJasa ?? 0);
       const created: MasterDesignator = {
         id,
-        code: String(body.item.code || "").trim(),
-        jenis: String(body.item.jenis || "").trim(),
-        satuan: String(body.item.satuan || "").trim(),
-        hargaSatuan: Number(body.item.hargaSatuan || 0),
+        kontrakId,
+        code: String(item.code || "").trim(),
+        jenis: String(item.jenis || "").trim(),
+        satuan: String(item.satuan || "").trim(),
+        hargaSatuan: Number(item.hargaSatuan || 0),
         hargaMaterial: Number.isFinite(hargaMaterial) ? hargaMaterial : 0,
         hargaJasa: Number.isFinite(hargaJasa) ? hargaJasa : 0,
       };
@@ -176,11 +610,23 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      if (
+        db.designators.some(
+          (d) =>
+            (d.kontrakId || "") === kontrakId &&
+            d.code.trim().toLowerCase() === created.code.toLowerCase()
+        )
+      ) {
+        return NextResponse.json(
+          { error: `Kode designator "${created.code}" sudah ada pada KHS ini.` },
+          { status: 400 }
+        );
+      }
       db.designators.push(created);
     } else if (body.entity === "alatKerja") {
       const created: MasterAlatKerja = {
         id,
-        name: String(body.item.name || "").trim(),
+        name: String(item.name || "").trim(),
       };
       if (!created.name) {
         return NextResponse.json({ error: "Nama Alat Kerja wajib diisi." }, { status: 400 });
@@ -189,19 +635,19 @@ export async function POST(request: Request) {
     } else if (body.entity === "mandors") {
       const created: MasterMandor = {
         id,
-        name: String(body.item.name || "").trim(),
-        noKtp: String(body.item.noKtp || "").trim(),
-        noTelp: String(body.item.noTelp || "").trim(),
-        noRek: String(body.item.noRek || "").trim(),
+        name: String(item.name || "").trim(),
+        noKtp: String(item.noKtp || "").trim(),
+        noTelp: String(item.noTelp || "").trim(),
+        noRek: String(item.noRek || "").trim(),
       };
       if (!created.name) {
         return NextResponse.json({ error: "Nama Mandor wajib diisi." }, { status: 400 });
       }
       db.mandors.push(created);
     } else if (body.entity === "mandorPrices") {
-      const mandorId = String(body.item.mandorId || "").trim();
-      const designatorId = String(body.item.designatorId || "").trim();
-      const hargaSatuan = Number(body.item.hargaSatuan ?? 0);
+      const mandorId = String(item.mandorId || "").trim();
+      const designatorId = String(item.designatorId || "").trim();
+      const hargaSatuan = Number(item.hargaSatuan ?? 0);
       if (!mandorId || !designatorId) {
         return NextResponse.json(
           { error: "Mandor dan Designator wajib dipilih." },
@@ -226,9 +672,9 @@ export async function POST(request: Request) {
     } else if (body.entity === "kontraks") {
       const created: MasterKontrak = {
         id,
-        noKhs: String(body.item.noKhs || "").trim(),
-        judul: String(body.item.judul || "").trim(),
-        tanggal: String(body.item.tanggal || "").trim(),
+        noKhs: String(item.noKhs || "").trim(),
+        judul: String(item.judul || "").trim(),
+        tanggal: String(item.tanggal || "").trim(),
       };
       if (!created.noKhs || !created.judul) {
         return NextResponse.json(
@@ -240,10 +686,10 @@ export async function POST(request: Request) {
     } else if (body.entity === "suratPesanans") {
       const created: MasterSuratPesanan = {
         id,
-        noSp: String(body.item.noSp || "").trim(),
-        pekerjaan: String(body.item.pekerjaan || "").trim(),
-        kontrakId: String(body.item.kontrakId || "").trim(),
-        tanggalSp: String(body.item.tanggalSp || "").trim(),
+        noSp: String(item.noSp || "").trim(),
+        pekerjaan: String(item.pekerjaan || "").trim(),
+        kontrakId: String(item.kontrakId || "").trim(),
+        tanggalSp: String(item.tanggalSp || "").trim(),
       };
       if (!created.noSp || !created.pekerjaan) {
         return NextResponse.json(
@@ -255,17 +701,17 @@ export async function POST(request: Request) {
     } else if (body.entity === "personels") {
       const created: MasterPersonel = {
         id,
-        nama: String(body.item.nama || "").trim(),
-        nik: String(body.item.nik || "").trim(),
-        jabatan: String(body.item.jabatan || "").trim(),
+        nama: String(item.nama || "").trim(),
+        nik: String(item.nik || "").trim(),
+        jabatan: String(item.jabatan || "").trim(),
       };
       if (!created.nama) {
         return NextResponse.json({ error: "Nama Personel wajib diisi." }, { status: 400 });
       }
       db.personels.push(created);
     } else if (body.entity === "penandatangans") {
-      const slot = String(body.item.slot || "").trim();
-      const tokenKey = normalizeTokenKey(body.item.tokenKey);
+      const slot = String(item.slot || "").trim();
+      const tokenKey = normalizeTokenKey(item.tokenKey);
       if (!slot || !tokenKey) {
         return NextResponse.json(
           { error: "Nama Slot dan Kode Token wajib diisi." },
@@ -282,12 +728,39 @@ export async function POST(request: Request) {
         id,
         slot,
         tokenKey,
-        dipakaiDi: normalizeDipakaiDi(body.item.dipakaiDi),
-        defaultPersonelId: String(body.item.defaultPersonelId || "").trim(),
+        dipakaiDi: normalizeDipakaiDi(item.dipakaiDi),
+        defaultPersonelId: String(item.defaultPersonelId || "").trim(),
       };
       db.penandatangans.push(created);
     } else {
       return NextResponse.json({ error: "Entity tidak valid." }, { status: 400 });
+    }
+
+    const ASSIGNABLE_ENTITIES = new Set<string>([
+      "suratPesanans",
+      "kontraks",
+      "districts",
+      "stos",
+      "mandors",
+      "pelaksanas",
+      "personels",
+    ]);
+
+    if (ASSIGNABLE_ENTITIES.has(body.entity) && Array.isArray(item.assignLopIds)) {
+      const lopIds = item.assignLopIds.map((x) => String(x || "").trim()).filter(Boolean);
+      const spIds = Array.isArray(item.assignSpIds)
+        ? item.assignSpIds.map((x) => String(x || "").trim()).filter(Boolean)
+        : undefined;
+      const assignRes = applyAssignLopsToDb(
+        db,
+        body.entity as AssignableLopEntity,
+        id,
+        lopIds,
+        spIds
+      );
+      if (assignRes.error) {
+        return NextResponse.json({ error: assignRes.error }, { status: 400 });
+      }
     }
 
     await writeDb(db);
@@ -311,22 +784,91 @@ export async function PUT(request: Request) {
     if (body.entity === "lops") {
       const idx = db.lops.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
-      const updated = buildLopRecord(body.item.id, body.item, db.lops[idx]);
+      const updated = buildLopRecord(body.item.id, body.item, db.lops[idx], db);
       if (!updated.name) {
         return NextResponse.json({ error: "Nama LOP wajib diisi." }, { status: 400 });
       }
       db.lops[idx] = updated;
+    } else if (body.entity === "districts") {
+      const idx = db.districts.findIndex((x) => x.id === body.item.id);
+      if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
+      const name = String(body.item.name ?? db.districts[idx].name).trim();
+      if (!name) {
+        return NextResponse.json({ error: "Nama District wajib diisi." }, { status: 400 });
+      }
+      const region = String(body.item.region ?? db.districts[idx].region).trim();
+      db.districts[idx] = { id: body.item.id, name, region };
+      // Sinkronkan area & region pada seluruh LOP yang terkait District ini
+      db.lops = db.lops.map((l) =>
+        l.districtId === body.item.id
+          ? { ...l, area: name, region: region || l.region || "" }
+          : l
+      );
+    } else if (body.entity === "stos") {
+      const idx = db.stos.findIndex((x) => x.id === body.item.id);
+      if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
+      const code = String(body.item.code ?? db.stos[idx].code).trim().toUpperCase();
+      if (!code) {
+        return NextResponse.json({ error: "Kode STO wajib diisi." }, { status: 400 });
+      }
+      const name = String(body.item.name ?? db.stos[idx].name).trim();
+      const districtId = String(body.item.districtId ?? db.stos[idx].districtId ?? "").trim();
+      db.stos[idx] = { id: body.item.id, code, name, districtId };
+      db.lops = db.lops.map((l) =>
+        l.stoId === body.item.id ? { ...l, sto: code } : l
+      );
+    } else if (body.entity === "pelaksanas") {
+      const idx = db.pelaksanas.findIndex((x) => x.id === body.item.id);
+      if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
+      const name = String(body.item.name ?? db.pelaksanas[idx].name).trim();
+      if (!name) {
+        return NextResponse.json({ error: "Nama Pelaksana wajib diisi." }, { status: 400 });
+      }
+      db.pelaksanas[idx] = {
+        id: body.item.id,
+        name,
+        keterangan: String(body.item.keterangan ?? db.pelaksanas[idx].keterangan ?? "").trim(),
+      };
+      db.lops = db.lops.map((l) =>
+        l.pelaksanaId === body.item.id ? { ...l, pelaksana: name } : l
+      );
     } else if (body.entity === "designators") {
       const idx = db.designators.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
+      const kontrakId = String(body.item.kontrakId ?? db.designators[idx].kontrakId ?? "").trim();
+      if (kontrakId && !db.kontraks.some((k) => k.id === kontrakId)) {
+        return NextResponse.json({ error: "Kontrak KHS tidak ditemukan." }, { status: 400 });
+      }
+      const nextCode = String(body.item.code ?? db.designators[idx].code).trim();
+      const nextJenis = String(body.item.jenis ?? db.designators[idx].jenis).trim();
+      if (!nextCode || !nextJenis) {
+        return NextResponse.json(
+          { error: "Kode dan Jenis Designator wajib diisi." },
+          { status: 400 }
+        );
+      }
+      if (
+        db.designators.some(
+          (d) =>
+            d.id !== body.item.id &&
+            (d.kontrakId || "") === kontrakId &&
+            d.code.trim().toLowerCase() === nextCode.toLowerCase()
+        )
+      ) {
+        return NextResponse.json(
+          { error: `Kode designator "${nextCode}" sudah ada pada KHS ini.` },
+          { status: 400 }
+        );
+      }
       const hargaMaterial = Number(
         body.item.hargaMaterial ?? db.designators[idx].hargaMaterial ?? 0
       );
       const hargaJasa = Number(body.item.hargaJasa ?? db.designators[idx].hargaJasa ?? 0);
       db.designators[idx] = {
         id: body.item.id,
-        code: String(body.item.code ?? db.designators[idx].code).trim(),
-        jenis: String(body.item.jenis ?? db.designators[idx].jenis).trim(),
+        kontrakId,
+        code: nextCode,
+        jenis: nextJenis,
         satuan: String(body.item.satuan ?? db.designators[idx].satuan).trim(),
         hargaSatuan: Number(body.item.hargaSatuan ?? db.designators[idx].hargaSatuan),
         hargaMaterial: Number.isFinite(hargaMaterial) ? hargaMaterial : 0,
@@ -342,13 +884,17 @@ export async function PUT(request: Request) {
     } else if (body.entity === "mandors") {
       const idx = db.mandors.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
+      const nextMandorName = String(body.item.name ?? db.mandors[idx].name).trim();
       db.mandors[idx] = {
         id: body.item.id,
-        name: String(body.item.name ?? db.mandors[idx].name).trim(),
+        name: nextMandorName,
         noKtp: String(body.item.noKtp ?? db.mandors[idx].noKtp).trim(),
         noTelp: String(body.item.noTelp ?? db.mandors[idx].noTelp).trim(),
         noRek: String(body.item.noRek ?? db.mandors[idx].noRek).trim(),
       };
+      db.lops = db.lops.map((l) =>
+        l.mandorId === body.item.id ? { ...l, subcon: nextMandorName } : l
+      );
     } else if (body.entity === "mandorPrices") {
       const idx = db.mandorPrices.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
@@ -386,13 +932,19 @@ export async function PUT(request: Request) {
           { status: 400 }
         );
       }
+      const kontrakId = String(body.item.kontrakId ?? db.suratPesanans[idx].kontrakId).trim();
       db.suratPesanans[idx] = {
         id: body.item.id,
         noSp,
         pekerjaan,
-        kontrakId: String(body.item.kontrakId ?? db.suratPesanans[idx].kontrakId).trim(),
+        kontrakId,
         tanggalSp: String(body.item.tanggalSp ?? db.suratPesanans[idx].tanggalSp).trim(),
       };
+      if (kontrakId) {
+        db.lops = db.lops.map((l) =>
+          l.suratPesananId === body.item.id ? { ...l, kontrakId } : l
+        );
+      }
     } else if (body.entity === "personels") {
       const idx = db.personels.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
@@ -442,6 +994,28 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Entity tidak valid." }, { status: 400 });
     }
 
+    if (
+      (body.entity === "suratPesanans" ||
+        body.entity === "kontraks" ||
+        body.entity === "districts" ||
+        body.entity === "stos" ||
+        body.entity === "mandors" ||
+        body.entity === "pelaksanas" ||
+        body.entity === "personels") &&
+      Array.isArray(body.item.assignLopIds)
+    ) {
+      const lopIds = body.item.assignLopIds
+        .map((x) => String(x || "").trim())
+        .filter(Boolean);
+      const spIds = Array.isArray(body.item.assignSpIds)
+        ? body.item.assignSpIds.map((x) => String(x || "").trim()).filter(Boolean)
+        : undefined;
+      const assignRes = applyAssignLopsToDb(db, body.entity, body.item.id, lopIds, spIds);
+      if (assignRes.error) {
+        return NextResponse.json({ error: assignRes.error }, { status: 400 });
+      }
+    }
+
     await writeDb(db);
     return NextResponse.json({ ok: true });
   } catch (err) {
@@ -464,17 +1038,36 @@ export async function DELETE(request: Request) {
 
     const db = await readDb();
     if (entity === "lops") db.lops = db.lops.filter((x) => x.id !== id);
-    else if (entity === "designators") db.designators = db.designators.filter((x) => x.id !== id);
+    else if (entity === "districts") {
+      db.districts = db.districts.filter((x) => x.id !== id);
+      db.stos = db.stos.map((s) => (s.districtId === id ? { ...s, districtId: "" } : s));
+      db.lops = db.lops.map((l) => (l.districtId === id ? { ...l, districtId: "", area: "" } : l));
+    } else if (entity === "stos") {
+      db.stos = db.stos.filter((x) => x.id !== id);
+      db.lops = db.lops.map((l) => (l.stoId === id ? { ...l, stoId: "", sto: "" } : l));
+    } else if (entity === "pelaksanas") {
+      db.pelaksanas = db.pelaksanas.filter((x) => x.id !== id);
+      db.lops = db.lops.map((l) =>
+        l.pelaksanaId === id ? { ...l, pelaksanaId: "", pelaksana: "" } : l
+      );
+    } else if (entity === "designators") db.designators = db.designators.filter((x) => x.id !== id);
     else if (entity === "alatKerja") db.alatKerja = db.alatKerja.filter((x) => x.id !== id);
     else if (entity === "mandors") {
       db.mandors = db.mandors.filter((x) => x.id !== id);
       db.mandorPrices = db.mandorPrices.filter((x) => x.mandorId !== id);
+      db.lops = db.lops.map((l) =>
+        l.mandorId === id ? { ...l, mandorId: "", subcon: "" } : l
+      );
     } else if (entity === "mandorPrices") {
       db.mandorPrices = db.mandorPrices.filter((x) => x.id !== id);
     } else if (entity === "kontraks") {
       db.kontraks = db.kontraks.filter((x) => x.id !== id);
       db.suratPesanans = db.suratPesanans.map((sp) =>
         sp.kontrakId === id ? { ...sp, kontrakId: "" } : sp
+      );
+      db.lops = db.lops.map((l) => (l.kontrakId === id ? { ...l, kontrakId: "" } : l));
+      db.designators = db.designators.map((d) =>
+        d.kontrakId === id ? { ...d, kontrakId: "" } : d
       );
     } else if (entity === "suratPesanans") {
       db.suratPesanans = db.suratPesanans.filter((x) => x.id !== id);

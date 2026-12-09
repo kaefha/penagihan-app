@@ -42,7 +42,7 @@ export function LopChecklistTab({
     {
       key: "evident-pekerjaan",
       label: "Evidence Pekerjaan",
-      targetTab: "evident",
+      targetTab: "evident-pekerjaan",
       countText:
         pekerjaanPhotoCount > 0 ? `${pekerjaanPhotoCount} foto` : "—",
       filled: pekerjaanPhotoCount > 0,
@@ -50,7 +50,7 @@ export function LopChecklistTab({
     {
       key: "evident-pasca",
       label: "Evidence Pasca Pekerjaan",
-      targetTab: "evident",
+      targetTab: "evident-pasca",
       countText:
         pascaPhotoCount > 0
           ? `${pascaPhotoCount} foto · ${detail.evidentPascaGroups.length} label`

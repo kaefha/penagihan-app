@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ChevronRight, FileStack, LogOut } from "lucide-react";
 import { isNavHrefActive, NAV_GROUPS, type NavItem } from "@/config/navigation";
 import {
@@ -24,7 +24,6 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
-  SidebarSeparator,
 } from "@/components/ui/sidebar";
 
 function CollapsibleNavItem({ item, pathname }: { item: NavItem; pathname: string }) {
@@ -33,12 +32,13 @@ function CollapsibleNavItem({ item, pathname }: { item: NavItem; pathname: strin
     item.children?.some((c) => isNavHrefActive(pathname, c.href))
   );
   const [open, setOpen] = useState(isAnyChildActive);
-
-  useEffect(() => {
+  const [prevAnyChildActive, setPrevAnyChildActive] = useState(isAnyChildActive);
+  if (isAnyChildActive !== prevAnyChildActive) {
+    setPrevAnyChildActive(isAnyChildActive);
     if (isAnyChildActive) {
       setOpen(true);
     }
-  }, [isAnyChildActive]);
+  }
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="group/collapsible">
@@ -96,7 +96,7 @@ export function AppSidebar() {
             <span className="truncate text-[16px] font-semibold leading-tight tracking-tight">
               Aplikasi Penagihan
             </span>
-            <span className="mt-0.5 truncate text-xs font-normal leading-tight text-muted-foreground">
+            <span className="mt-0.5 truncate text-[12px] font-normal leading-tight text-muted-foreground">
               Dokumen &amp; Kontrak
             </span>
           </div>
@@ -135,7 +135,6 @@ export function AppSidebar() {
         ))}
       </SidebarContent>
 
-      <SidebarSeparator />
       <SidebarFooter className="px-3 py-2.5">
         <SidebarMenu>
           <SidebarMenuItem>

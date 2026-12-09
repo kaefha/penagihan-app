@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
-export default function BACommissioningRedirectPage() {
-  redirect("/dokumen");
+export default function BeritaAcaraCtRedirectPage() {
+  redirect("/dokumen/berita-acara/bact");
 }

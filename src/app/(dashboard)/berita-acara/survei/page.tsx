@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
-export default function BASurveiRedirectPage() {
-  redirect("/dokumen");
+export default function BeritaAcaraSurveiRedirectPage() {
+  redirect("/dokumen/berita-acara/ba-survei");
 }

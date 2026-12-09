@@ -24,11 +24,16 @@ export interface MasterLop {
   idIhld?: string;
   zrmm?: string;
   pmPersonelId?: string;
+  districtId?: string;
+  stoId?: string;
   sto?: string;
   pid?: string;
   wbs?: string;
+  pelaksanaId?: string;
   pelaksana?: string;
+  kontrakId?: string;
   suratPesananId?: string;
+  mandorId?: string;
   subcon?: string;
   nilaiSp?: number;
   docReadiness?: LopDocReadiness;
@@ -40,6 +45,7 @@ export interface MasterLop {
 
 export interface MasterDesignator {
   id: string;
+  kontrakId?: string;
   code: string;
   jenis: string;
   satuan: string;
@@ -66,6 +72,25 @@ export interface MasterMandorPrice {
   mandorId: string;
   designatorId: string;
   hargaSatuan: number;
+}
+
+export interface MasterDistrict {
+  id: string;
+  name: string;
+  region: string;
+}
+
+export interface MasterSto {
+  id: string;
+  code: string;
+  name: string;
+  districtId?: string;
+}
+
+export interface MasterPelaksana {
+  id: string;
+  name: string;
+  keterangan?: string;
 }
 
 export interface MasterKontrak {
@@ -136,6 +161,9 @@ export interface HdpeUsageEntry {
 
 export interface AppDatabase {
   lops: MasterLop[];
+  districts: MasterDistrict[];
+  stos: MasterSto[];
+  pelaksanas: MasterPelaksana[];
   designators: MasterDesignator[];
   alatKerja: MasterAlatKerja[];
   mandors: MasterMandor[];
@@ -163,6 +191,12 @@ export interface LopUploadedAsset {
   lon?: string;
 }
 
+export interface LopOpmExtraField {
+  id: string;
+  label: string;
+  value: string;
+}
+
 export interface LopOpmConfig {
   pekerjaanType: "BARU" | "EXISTING";
   kategori: "ODP" | "ODC" | "ODF";
@@ -172,6 +206,14 @@ export interface LopOpmConfig {
   judulKop?: string;
   pelaksana?: string;
   catatan?: string;
+  headerMode?: "tif" | "custom";
+  headerProyek?: string;
+  headerKontrak?: string;
+  headerNoSp?: string;
+  headerDistrict?: string;
+  headerLokasi?: string;
+  headerExtraFields?: LopOpmExtraField[];
+  headerCustomRows?: LopOpmExtraField[];
 }
 
 export interface LopOdpGroup {
@@ -202,8 +244,20 @@ export interface LopEvidentGroup {
   photos: LopUploadedAsset[];
 }
 
+export interface LopEvidenceHeaderConfig {
+  mode: "tif" | "custom";
+  customRows: LopOpmExtraField[];
+  extraFields: LopOpmExtraField[];
+}
+
+export interface LopSectionEvidenceHeaderConfig extends LopEvidenceHeaderConfig {
+  useInfoEvidence: boolean;
+}
+
 export interface LopProjectDetail {
   lopId: string;
+  infoEvidenceHeader?: LopEvidenceHeaderConfig;
+  evidenceSectionHeaders?: Record<string, LopSectionEvidenceHeaderConfig>;
   opmConfig: LopOpmConfig;
   opmGroups: LopOdpGroup[];
   evidentPekerjaan: LopUploadedAsset[];
@@ -226,9 +280,40 @@ export interface LopProjectDetail {
   evidentUtGridCols: number;
   evidentUtGridRows: number;
   evidentUtGroups: LopEvidentGroup[];
+  tokenOverrides?: Record<string, string>;
 }
 
-export type TemplateDocType = "ba-survei" | "bact" | "baut";
+export type TemplateDocType =
+  | "ba-survei"
+  | "bact"
+  | "baut"
+  | "perizinan-pu"
+  | "perizinan-desa";
+
+export type SurveyEvidenceSectionKey = "lingkungan" | "boq" | "otdr" | "kml";
+
+export interface SurveyEvidenceSectionConfig {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  prototypePhotoCount: number;
+}
+
+export interface SurveyEvidenceSettings {
+  enabled: boolean;
+  photoWidthIn: number;
+  photoMaxHeightIn: number;
+  photoAlign: "left" | "center" | "right";
+  photoCols: 1 | 2 | 3;
+  separatePages: boolean;
+  includeCaption: boolean;
+  fontFamily: string;
+  titleFontSizePt: number;
+  subtitleFontSizePt: number;
+  includeBoqTable: boolean;
+  includeBoqPhotos: boolean;
+  sections: Record<SurveyEvidenceSectionKey, SurveyEvidenceSectionConfig>;
+}
 
 export interface TemplateManifestConfig {
   includeKop: boolean;
@@ -236,6 +321,7 @@ export interface TemplateManifestConfig {
   includeSigners: boolean;
   includeEvidence: boolean;
   notes?: string;
+  surveyEvidence?: SurveyEvidenceSettings;
 }
 
 export interface DocTemplateVersion {
@@ -279,6 +365,11 @@ export interface CanvasTextRun {
 }
 
 export interface CanvasImageItem {
+  id: string;
+  targetPart: "header" | "body";
+  xmlPath?: string;
+  drawIndex: number;
+  paraIndex?: number;
   dataUrl: string;
   widthPx: number;
   heightPx: number;
@@ -380,4 +471,36 @@ export interface CanvasParagraphPatch {
   underline?: boolean;
   fontSizePt?: number;
   fontFamily?: string;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
+  lineHeightRatio?: number;
+  indentFirstLinePx?: number;
+  indentLeftPx?: number;
+}
+
+export interface CanvasImagePatch {
+  id: string;
+  widthPx: number;
+  heightPx: number;
+  align?: "left" | "center" | "right";
+}
+
+export interface CanvasTablePatch {
+  tableIndex: number;
+  colWidths?: number[];
+  rowHeightsPx?: Array<{ rowIndex: number; heightPx: number }>;
+}
+
+export interface CanvasPageMarginPatch {
+  marginTopPx: number;
+  marginRightPx: number;
+  marginBottomPx: number;
+  marginLeftPx: number;
+}
+
+export interface CanvasDocumentPatchPayload {
+  paragraphs?: CanvasParagraphPatch[];
+  images?: CanvasImagePatch[];
+  tables?: CanvasTablePatch[];
+  pageMargin?: CanvasPageMarginPatch;
 }

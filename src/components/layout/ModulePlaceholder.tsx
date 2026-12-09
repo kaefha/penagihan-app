@@ -7,7 +7,7 @@ interface ModulePlaceholderProps {
 
 export function ModulePlaceholder({ title, description }: ModulePlaceholderProps) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="text-sm text-muted-foreground">{description}</p>

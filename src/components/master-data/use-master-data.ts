@@ -16,6 +16,9 @@ export function useMasterData() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<MasterDataPayload>({
     lops: [],
+    districts: [],
+    stos: [],
+    pelaksanas: [],
     designators: [],
     alatKerja: [],
     mandors: [],

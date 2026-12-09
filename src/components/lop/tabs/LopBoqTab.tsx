@@ -1,9 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2, Plus, Save, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
-import type { LopBoqRow, LopUploadedAsset, MasterDesignator } from "@/types/opname";
+import type {
+  LopBoqRow,
+  LopUploadedAsset,
+  MasterDesignator,
+  MasterKontrak,
+} from "@/types/opname";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,12 +21,14 @@ import {
   downloadBoqTemplateCsv,
   parseBoqImportFile,
   resolveDesignatorPrices,
+  resolveDesignatorsForKontrak,
 } from "../boq-io";
 import { LopAssetGallery } from "./LopAssetGallery";
 
 interface LopBoqTabProps {
   lopId: string;
   lopName: string;
+  kontrak?: MasterKontrak | null;
   designators: MasterDesignator[];
   boqRows: LopBoqRow[];
   boqAttachments: LopUploadedAsset[];
@@ -33,6 +42,7 @@ interface LopBoqTabProps {
 export function LopBoqTab({
   lopId,
   lopName,
+  kontrak,
   designators,
   boqRows,
   boqAttachments,
@@ -44,6 +54,7 @@ export function LopBoqTab({
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [includeUmum, setIncludeUmum] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -51,16 +62,28 @@ export function LopBoqTab({
     setDirty(false);
   }, [boqRows, lopId]);
 
+  const khsResolution = useMemo(
+    () => resolveDesignatorsForKontrak(designators, kontrak?.id),
+    [designators, kontrak?.id]
+  );
+
+  const pickerDesignators = useMemo(() => {
+    if (khsResolution.hasKhsSpecific && !includeUmum) {
+      return khsResolution.khsDesignators;
+    }
+    return khsResolution.effectiveDesignators;
+  }, [khsResolution, includeUmum]);
+
   const matchingDesignators = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return designators.slice(0, 12);
-    return designators
+    if (!q) return pickerDesignators.slice(0, 12);
+    return pickerDesignators
       .filter(
         (d) =>
           d.code.toLowerCase().includes(q) || d.jenis.toLowerCase().includes(q)
       )
       .slice(0, 15);
-  }, [designators, searchQuery]);
+  }, [pickerDesignators, searchQuery]);
 
   const totals = useMemo(() => computeBoqTotals(draftRows), [draftRows]);
   const boqPage = usePagination(draftRows, 10);
@@ -124,7 +147,7 @@ export function LopBoqTab({
   async function handleImportFile(file: File | null) {
     if (!file) return;
     try {
-      const result = await parseBoqImportFile(file, designators);
+      const result = await parseBoqImportFile(file, khsResolution.effectiveDesignators);
       if (result.rows.length === 0) {
         toast.error("Tidak ada baris BoQ valid di dalam file tersebut.");
         return;
@@ -143,7 +166,7 @@ export function LopBoqTab({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="space-y-3">
         {/* Header Bar */}
         <Card className="gap-0 py-0">
@@ -166,7 +189,7 @@ export function LopBoqTab({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => downloadBoqTemplateCsv(lopName, draftRows, designators)}
+                onClick={() => downloadBoqTemplateCsv(lopName, draftRows, pickerDesignators)}
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" />
                 Unduh Template
@@ -208,7 +231,35 @@ export function LopBoqTab({
         </Card>
 
         {/* Designator KHS Picker */}
-        <div className="relative">
+        <div className="space-y-1.5">
+          {kontrak && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant={khsResolution.hasKhsSpecific ? "secondary" : "outline"}>
+                  {khsResolution.hasKhsSpecific
+                    ? `Harga KHS ${kontrak.noKhs} (${khsResolution.khsDesignators.length} item)`
+                    : `KHS ${kontrak.noKhs} belum punya daftar khusus (pakai Standar/Umum)`}
+                </Badge>
+                <Link
+                  href={`/master-data/designator?khs=${encodeURIComponent(kontrak.id)}`}
+                  className="text-primary hover:underline"
+                >
+                  Atur Designator KHS
+                </Link>
+              </div>
+              {khsResolution.hasKhsSpecific && khsResolution.umumDesignators.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIncludeUmum((prev) => !prev)}
+                  className="text-primary hover:underline"
+                >
+                  {includeUmum ? "Hanya tampilkan KHS ini" : "Sertakan Designator Standar"}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="relative">
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -257,6 +308,11 @@ export function LopBoqTab({
                   >
                     <div className="min-w-0">
                       <span className="font-mono font-semibold">{d.code}</span>
+                      {!d.kontrakId && kontrak && khsResolution.hasKhsSpecific && (
+                        <span className="ml-1.5 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                          Standar
+                        </span>
+                      )}
                       <span className="mx-2 text-muted-foreground">·</span>
                       <span className="truncate text-muted-foreground">{d.jenis}</span>
                     </div>
@@ -268,6 +324,7 @@ export function LopBoqTab({
               })}
             </div>
           )}
+        </div>
         </div>
 
         {/* Tabel BOQ */}

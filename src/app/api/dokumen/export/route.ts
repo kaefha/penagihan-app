@@ -6,12 +6,20 @@ import { readLopDetail } from "@/lib/lop-detail-db";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_TYPES = new Set<BaDocType>(["ba-survei", "bact", "baut"]);
+const ALLOWED_TYPES = new Set<BaDocType>([
+  "ba-survei",
+  "bact",
+  "baut",
+  "perizinan-pu",
+  "perizinan-desa",
+]);
 
 const FILENAME_PREFIX: Record<BaDocType, string> = {
   "ba-survei": "BA_Survei",
   bact: "LACT_BACT",
   baut: "BAUT",
+  "perizinan-pu": "Perizinan_PU",
+  "perizinan-desa": "Perizinan_Desa",
 };
 
 export async function GET(request: Request) {
@@ -22,7 +30,7 @@ export async function GET(request: Request) {
 
   if (!lopId || !ALLOWED_TYPES.has(typeParam)) {
     return NextResponse.json(
-      { error: "Parameter lopId dan type (ba-survei | bact | baut) wajib valid." },
+      { error: "Parameter lopId dan type dokumen wajib valid." },
       { status: 400 }
     );
   }

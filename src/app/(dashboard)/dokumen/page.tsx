@@ -1,5 +1,5 @@
-import { DokumenManagementView } from "@/components/dokumen/DokumenManagementView";
+import { redirect } from "next/navigation";
 
 export default function DokumenPage() {
-  return <DokumenManagementView />;
+  redirect("/dokumen/status");
 }

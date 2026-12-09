@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AppDatabase, KasbonEntry } from "@/types/opname";
+import { resolveDesignatorsForKontrak } from "@/components/lop/boq-io";
 import {
   SortableTableHead,
   TableFilterBar,
@@ -545,13 +546,33 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
     return db?.mandors.find((m) => m.id === selectedMandorFilter)?.name ?? "Pilih Mandor";
   }, [selectedMandorFilter, db]);
 
+  const progLopKontrakId = useMemo(() => {
+    const l = db?.lops.find((x) => x.id === progLopId);
+    if (!l) return "";
+    if (l.kontrakId) return l.kontrakId;
+    const sp = l.suratPesananId
+      ? db?.suratPesanans.find((s) => s.id === l.suratPesananId)
+      : undefined;
+    return sp?.kontrakId ?? "";
+  }, [db, progLopId]);
+
+  const progDesignatorOptions = useMemo(() => {
+    if (!db) return [];
+    return resolveDesignatorsForKontrak(db.designators, progLopKontrakId).effectiveDesignators;
+  }, [db, progLopKontrakId]);
+
   const progLopLabel = useMemo(() => {
     const l = db?.lops.find((x) => x.id === progLopId);
     return l ? `${l.name}${l.area ? ` (${l.area})` : ""}` : "Pilih LOP";
   }, [db, progLopId]);
 
   const progDesLabel = useMemo(() => {
-    return db?.designators.find((x) => x.id === progDesignatorId)?.code ?? "Pilih Designator";
+    const d = db?.designators.find((x) => x.id === progDesignatorId);
+    if (!d) return "Pilih Designator";
+    const khsNo = d.kontrakId
+      ? db?.kontraks.find((k) => k.id === d.kontrakId)?.noKhs
+      : null;
+    return `${d.code} [${khsNo ?? "Standar"}]`;
   }, [db, progDesignatorId]);
 
   const progAlatLabel = useMemo(() => {
@@ -1077,11 +1098,16 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                       <SelectValue placeholder="Pilih Designator">{progDesLabel}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {db?.designators.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>
-                          {d.code}
-                        </SelectItem>
-                      ))}
+                      {progDesignatorOptions.map((d) => {
+                        const khsNo = d.kontrakId
+                          ? db?.kontraks.find((k) => k.id === d.kontrakId)?.noKhs
+                          : null;
+                        return (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.code} [{khsNo ?? "Standar"}] — {d.jenis}
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                 </div>

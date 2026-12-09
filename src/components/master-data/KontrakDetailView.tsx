@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { ArrowLeft, Calendar, FileText, Loader2, Pencil, Plus, Save } from "lucide-react";
+import { ArrowLeft, Calendar, FileText, Layers, Loader2, MapPin, Pencil, Plus, Save } from "lucide-react";
 import type { MasterSuratPesanan } from "@/types/opname";
 import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
@@ -33,6 +33,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { AssignLopDialog, LopMultiSelectChecklist } from "./AssignLopDialog";
+import type { AssignableLopEntity } from "./master-helpers";
 import { useMasterData } from "./use-master-data";
 
 function todayIso(): string {
@@ -43,7 +45,7 @@ function todayIso(): string {
  * Halaman detail untuk satu Kontrak (KHS) beserta daftar Surat Pesanan di bawahnya.
  */
 export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
-  const { loading, data, saveEntity, deleteEntity } = useMasterData();
+  const { loading, data, reload, saveEntity, deleteEntity } = useMasterData();
 
   const [editOpen, setEditOpen] = useState(false);
   const [noKhs, setNoKhs] = useState("");
@@ -55,6 +57,16 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
   const [spNoSp, setSpNoSp] = useState("");
   const [spPekerjaan, setSpPekerjaan] = useState("");
   const [spTanggal, setSpTanggal] = useState(todayIso());
+  const [spLopIds, setSpLopIds] = useState<string[]>([]);
+
+  const [assignModal, setAssignModal] = useState<{
+    entity: AssignableLopEntity;
+    id: string;
+    title: string;
+    description: string;
+    initialLopIds: string[];
+    initialSpIds?: string[];
+  } | null>(null);
 
   const kontrak = useMemo(
     () => data.kontraks.find((k) => k.id === kontrakId) ?? null,
@@ -64,6 +76,11 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
   const relatedSp = useMemo(
     () => data.suratPesanans.filter((sp) => sp.kontrakId === kontrakId),
     [data.suratPesanans, kontrakId]
+  );
+
+  const khsDesignatorCount = useMemo(
+    () => data.designators.filter((d) => (d.kontrakId || "") === kontrakId).length,
+    [data.designators, kontrakId]
   );
 
   const spTable = useTableSortFilter<MasterSuratPesanan, "noSp" | "pekerjaan" | "tanggalSp">(
@@ -101,7 +118,7 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
@@ -113,24 +130,56 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
               Master Kontrak
             </Link>
             <Badge variant="secondary">{relatedSp.length} Surat Pesanan</Badge>
+            <Badge variant="outline">{khsDesignatorCount} Designator KHS</Badge>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">{kontrak.noKhs}</h1>
           <p className="text-sm text-muted-foreground">{kontrak.judul}</p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            setNoKhs(kontrak.noKhs);
-            setJudul(kontrak.judul);
-            setTanggal(kontrak.tanggal || todayIso());
-            setEditOpen(true);
-          }}
-        >
-          <Pencil className="mr-1.5 h-4 w-4" />
-          Edit Kontrak
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/master-data/designator?khs=${encodeURIComponent(kontrak.id)}`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Layers className="mr-1.5 h-3.5 w-3.5" />
+            Designator KHS ({khsDesignatorCount})
+          </Link>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setAssignModal({
+                entity: "kontraks",
+                id: kontrak.id,
+                title: `Atur SP & LOP — ${kontrak.noKhs}`,
+                description:
+                  "Pilih Surat Pesanan serta lokasi/LOP terdaftar yang menggunakan Kontrak KHS ini.",
+                initialLopIds: data.lops
+                  .filter((l) => l.kontrakId === kontrak.id)
+                  .map((l) => l.id),
+                initialSpIds: relatedSp.map((s) => s.id),
+              })
+            }
+          >
+            <MapPin className="mr-1.5 h-3.5 w-3.5" />
+            Atur SP &amp; LOP
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setNoKhs(kontrak.noKhs);
+              setJudul(kontrak.judul);
+              setTanggal(kontrak.tanggal || todayIso());
+              setEditOpen(true);
+            }}
+          >
+            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+            Edit Kontrak
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -195,6 +244,7 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
                   setSpNoSp("");
                   setSpPekerjaan("");
                   setSpTanggal(todayIso());
+                  setSpLopIds([]);
                   setSpDialogOpen(true);
                 }}
               >
@@ -227,34 +277,68 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
                   sort={spTable.sort}
                   onSort={spTable.toggleSort}
                 />
-                <TableHead className="w-16 text-right">Aksi</TableHead>
+                <TableHead>LOP Terkait</TableHead>
+                <TableHead className="w-40 text-right">Aksi</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {spTable.pagedRows.length > 0 ? (
-                spTable.pagedRows.map((sp) => (
-                  <TableRow key={sp.id}>
-                    <TableCell className="font-medium">{sp.noSp}</TableCell>
-                    <TableCell>{sp.pekerjaan}</TableCell>
-                    <TableCell>{sp.tanggalSp || "-"}</TableCell>
-                    <TableCell className="text-right">
-                      <RowActionMenu
-                        ariaLabel={`Menu aksi ${sp.noSp}`}
-                        onEdit={() => {
-                          setSpEditId(sp.id);
-                          setSpNoSp(sp.noSp);
-                          setSpPekerjaan(sp.pekerjaan);
-                          setSpTanggal(sp.tanggalSp || todayIso());
-                          setSpDialogOpen(true);
-                        }}
-                        onDelete={() => void deleteEntity("suratPesanans", sp.id)}
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))
+                spTable.pagedRows.map((sp) => {
+                  const spLops = data.lops.filter((l) => l.suratPesananId === sp.id);
+                  return (
+                    <TableRow key={sp.id}>
+                      <TableCell className="font-medium">{sp.noSp}</TableCell>
+                      <TableCell>{sp.pekerjaan}</TableCell>
+                      <TableCell>{sp.tanggalSp || "-"}</TableCell>
+                      <TableCell>
+                        {spLops.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">Belum ada LOP</span>
+                        ) : (
+                          <Badge variant="secondary" className="font-mono text-[10px]">
+                            {spLops.length} LOP
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setAssignModal({
+                                entity: "suratPesanans",
+                                id: sp.id,
+                                title: `Atur LOP — ${sp.noSp}`,
+                                description: `Pilih LOP terdaftar untuk proyek "${sp.pekerjaan}".`,
+                                initialLopIds: spLops.map((l) => l.id),
+                              })
+                            }
+                            className="h-7 px-2 text-xs"
+                          >
+                            <MapPin className="mr-1 h-3 w-3" />
+                            Atur LOP
+                          </Button>
+                          <RowActionMenu
+                            ariaLabel={`Menu aksi ${sp.noSp}`}
+                            onEdit={() => {
+                              setSpEditId(sp.id);
+                              setSpNoSp(sp.noSp);
+                              setSpPekerjaan(sp.pekerjaan);
+                              setSpTanggal(sp.tanggalSp || todayIso());
+                              setSpLopIds(spLops.map((l) => l.id));
+                              setSpDialogOpen(true);
+                            }}
+                            onDelete={() => void deleteEntity("suratPesanans", sp.id)}
+                          />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               ) : (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-center text-muted-foreground">
+                  <TableCell colSpan={5} className="text-center text-muted-foreground">
                     Belum ada Surat Pesanan pada kontrak ini.
                   </TableCell>
                 </TableRow>
@@ -324,7 +408,7 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
 
       {/* Tambah / Edit Surat Pesanan */}
       <Dialog open={spDialogOpen} onOpenChange={setSpDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {spEditId ? "Edit Surat Pesanan" : "Tambah Surat Pesanan"}
@@ -341,6 +425,7 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
                   pekerjaan: spPekerjaan,
                   kontrakId: kontrak.id,
                   tanggalSp: spTanggal,
+                  assignLopIds: spLopIds,
                 },
                 spEditId,
                 () => {
@@ -377,6 +462,13 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
               <Label className="text-xs">Tanggal SP</Label>
               <DatePicker value={spTanggal} onChange={setSpTanggal} />
             </div>
+            <LopMultiSelectChecklist
+              label="Pilih LOP di Surat Pesanan Ini"
+              lops={data.lops}
+              selectedIds={spLopIds}
+              onChange={setSpLopIds}
+              compact
+            />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setSpDialogOpen(false)}>
                 Batal
@@ -389,6 +481,25 @@ export function KontrakDetailView({ kontrakId }: { kontrakId: string }) {
           </form>
         </DialogContent>
       </Dialog>
+
+      {assignModal && (
+        <AssignLopDialog
+          key={`${assignModal.entity}-${assignModal.id}`}
+          open
+          onOpenChange={(open) => !open && setAssignModal(null)}
+          entity={assignModal.entity}
+          entityId={assignModal.id}
+          title={assignModal.title}
+          description={assignModal.description}
+          lops={data.lops}
+          initialLopIds={assignModal.initialLopIds}
+          suratPesanans={
+            assignModal.entity === "kontraks" ? data.suratPesanans : undefined
+          }
+          initialSpIds={assignModal.initialSpIds}
+          onSaved={reload}
+        />
+      )}
     </div>
   );
 }

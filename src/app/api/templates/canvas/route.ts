@@ -4,8 +4,10 @@ import { NextResponse } from "next/server";
 import { buildBaTokenMapForLop } from "@/lib/ba-docx-generator";
 import { readDb } from "@/lib/local-db";
 import { readLopDetail } from "@/lib/lop-detail-db";
+import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
+import { injectOrUpdateSurveyPrototypeInDocxBuffer } from "@/lib/survey-evidence-template";
 import {
-  applyCanvasPatchesToDocxBuffer,
+  applyCanvasEditsToDocxBuffer,
   parseDocxToCanvasModel,
 } from "@/lib/template-canvas";
 import {
@@ -18,8 +20,11 @@ import {
   writeTemplatesDb,
 } from "@/lib/template-db";
 import type {
+  CanvasDocumentPatchPayload,
   CanvasParagraphPatch,
   DocTemplateVersion,
+  SurveyEvidenceSettings,
+  TemplateManifestConfig,
 } from "@/types/opname";
 
 export const dynamic = "force-dynamic";
@@ -83,11 +88,16 @@ export async function PUT(request: Request) {
       id?: string;
       saveMode?: "overwrite" | "newVersion";
       patches?: CanvasParagraphPatch[];
+      edits?: CanvasDocumentPatchPayload;
+      surveyEvidence?: Partial<SurveyEvidenceSettings>;
+      rebuildSurveyPrototype?: boolean;
     };
 
     const id = String(body.id ?? "").trim();
     const saveMode = body.saveMode === "newVersion" ? "newVersion" : "overwrite";
-    const patches = Array.isArray(body.patches) ? body.patches : [];
+    const payload: CanvasDocumentPatchPayload = body.edits ?? {
+      paragraphs: Array.isArray(body.patches) ? body.patches : [],
+    };
 
     if (!id) {
       return NextResponse.json({ error: "ID template wajib disertakan." }, { status: 400 });
@@ -106,7 +116,30 @@ export async function PUT(request: Request) {
     }
 
     const srcBuf = await fs.readFile(srcPath);
-    const nextBuf = await applyCanvasPatchesToDocxBuffer(srcBuf, patches);
+    let nextBuf = await applyCanvasEditsToDocxBuffer(srcBuf, payload);
+
+    let nextManifest: TemplateManifestConfig = {
+      ...createDefaultManifest(target.docType),
+      ...(target.manifest ?? {}),
+    };
+    if (target.docType === "ba-survei") {
+      if (body.surveyEvidence) {
+        nextManifest = {
+          ...nextManifest,
+          surveyEvidence: normalizeSurveyEvidenceSettings({
+            ...(nextManifest.surveyEvidence ?? {}),
+            ...body.surveyEvidence,
+          }),
+        };
+      }
+      if (body.rebuildSurveyPrototype) {
+        nextBuf = await injectOrUpdateSurveyPrototypeInDocxBuffer(
+          nextBuf,
+          nextManifest.surveyEvidence
+        );
+      }
+    }
+
     const tokens = await extractTokensFromDocxBuffer(nextBuf);
 
     let savedRecord: DocTemplateVersion;
@@ -137,7 +170,7 @@ export async function PUT(request: Request) {
         tokens,
         active: true,
         uploadedAt: new Date().toISOString(),
-        manifest: target.manifest ?? createDefaultManifest(),
+        manifest: nextManifest,
       };
 
       db.templates.unshift(savedRecord);
@@ -146,6 +179,7 @@ export async function PUT(request: Request) {
       savedRecord = {
         ...target,
         tokens,
+        manifest: nextManifest,
       };
       db.templates[targetIdx] = savedRecord;
     }

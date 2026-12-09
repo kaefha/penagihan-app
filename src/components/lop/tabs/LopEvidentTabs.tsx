@@ -71,10 +71,14 @@ function EvidentPekerjaanTasksPanel({
   lopId,
   tasks,
   onSaveTasks,
+  activeTaskId,
+  onTaskDeleted,
 }: {
   lopId: string;
   tasks: LopEvidentGroup[];
   onSaveTasks: (nextTasks: LopEvidentGroup[]) => Promise<void>;
+  activeTaskId?: string;
+  onTaskDeleted?: (remaining: LopEvidentGroup[]) => void;
 }) {
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [newTaskName, setNewTaskName] = useState("");
@@ -131,6 +135,7 @@ function EvidentPekerjaanTasksPanel({
     const next = tasks.filter((t) => t.id !== task.id);
     await onSaveTasks(next);
     toast.success(`Task "${task.label}" dihapus.`);
+    onTaskDeleted?.(next);
   }
 
   async function handleUploadPhotos(taskId: string, files: FileList | null) {
@@ -163,16 +168,26 @@ function EvidentPekerjaanTasksPanel({
     await onSaveTasks(next);
   }
 
+  const singleTask = activeTaskId
+    ? tasks.find((t) => t.id === activeTaskId) ?? tasks[0] ?? null
+    : null;
+  const visibleTasks = activeTaskId
+    ? singleTask
+      ? [singleTask]
+      : []
+    : tasks;
+
   return (
     <div className="space-y-3">
-      {tasks.length === 0 ? (
+      {visibleTasks.length === 0 ? (
         <div className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
           Belum ada task Evidence Pekerjaan. Tambahkan task baru di bawah.
         </div>
       ) : (
         <div className="space-y-1.5">
-          {tasks.map((task, idx) => {
-            const isOpen = Boolean(expandedIds[task.id]);
+          {visibleTasks.map((task) => {
+            const idx = tasks.findIndex((t) => t.id === task.id);
+            const isOpen = activeTaskId ? true : Boolean(expandedIds[task.id]);
             const isEditing = editingId === task.id;
             const uploading = uploadingTaskId === task.id;
 
@@ -248,51 +263,55 @@ function EvidentPekerjaanTasksPanel({
 
                   {!isEditing && (
                     <div className="flex shrink-0 items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        disabled={idx === 0}
-                        onClick={() => void handleMoveTask(idx, -1)}
-                        className="h-7 w-7 text-muted-foreground"
-                        title="Naikkan urutan"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        disabled={idx === tasks.length - 1}
-                        onClick={() => void handleMoveTask(idx, 1)}
-                        className="h-7 w-7 text-muted-foreground"
-                        title="Turunkan urutan"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => {
-                          setEditingId(task.id);
-                          setEditingLabel(task.label);
-                        }}
-                        className="h-7 w-7 text-muted-foreground"
-                        title="Ubah nama task"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => void handleDeleteTask(task)}
-                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                        title="Hapus task"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                    {!activeTaskId && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={idx === 0}
+                          onClick={() => void handleMoveTask(idx, -1)}
+                          className="h-7 w-7 text-muted-foreground"
+                          title="Naikkan urutan"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={idx === tasks.length - 1}
+                          onClick={() => void handleMoveTask(idx, 1)}
+                          className="h-7 w-7 text-muted-foreground"
+                          title="Turunkan urutan"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => {
+                        setEditingId(task.id);
+                        setEditingLabel(task.label);
+                      }}
+                      className="h-7 w-7 text-muted-foreground"
+                      title="Ubah nama task"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => void handleDeleteTask(task)}
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      title="Hapus task"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
                     </div>
                   )}
                 </div>
@@ -892,26 +911,82 @@ export function LopEvidentTab({
       </TabsContent>
 
       <TabsContent value="pasca">
-        <LabeledEvidentGroupsPanel
+        <LopEvidentPascaTab
           lopId={lopId}
-          bucket="evident-pasca"
-          exportNote="Setiap item dimulai dari halaman baru saat Export LACT, sisa cell grid tidak dicampur dengan item berikutnya."
-          emptyText="Belum ada item label Evidence Pasca Pekerjaan. Tambahkan item label baru di atas (mis. ODP-Solid-PB-8 AS, PU-S7.0-400NM)."
-          showGps={pascaShowGps}
-          gridCols={pascaGridCols}
-          gridRows={pascaGridRows}
-          groups={pascaGroups}
-          onSavePatch={(patch) =>
-            onSavePasca({
-              evidentPascaShowGps: patch.showGps,
-              evidentPascaGridCols: patch.gridCols,
-              evidentPascaGridRows: patch.gridRows,
-              evidentPascaGroups: patch.groups,
-            })
-          }
+          pascaShowGps={pascaShowGps}
+          pascaGridCols={pascaGridCols}
+          pascaGridRows={pascaGridRows}
+          pascaGroups={pascaGroups}
+          onSavePasca={onSavePasca}
         />
       </TabsContent>
     </Tabs>
+  );
+}
+
+/**
+ * Tampilan Evidence Pekerjaan (daftar task collapsible bernomor) untuk side-menu LOP.
+ */
+export function LopEvidentPekerjaanTab({
+  lopId,
+  pekerjaanTasks,
+  onSavePekerjaanTasks,
+}: {
+  lopId: string;
+  pekerjaanTasks: LopEvidentGroup[];
+  onSavePekerjaanTasks: (tasks: LopEvidentGroup[]) => Promise<void>;
+}) {
+  return (
+    <EvidentPekerjaanTasksPanel
+      lopId={lopId}
+      tasks={pekerjaanTasks}
+      onSaveTasks={onSavePekerjaanTasks}
+    />
+  );
+}
+
+/**
+ * Tampilan Evidence Pasca Pekerjaan untuk side-menu LOP.
+ */
+export function LopEvidentPascaTab({
+  lopId,
+  pascaShowGps,
+  pascaGridCols,
+  pascaGridRows,
+  pascaGroups,
+  onSavePasca,
+}: {
+  lopId: string;
+  pascaShowGps: boolean;
+  pascaGridCols: number;
+  pascaGridRows: number;
+  pascaGroups: LopEvidentGroup[];
+  onSavePasca: (patch: {
+    evidentPascaShowGps?: boolean;
+    evidentPascaGridCols?: number;
+    evidentPascaGridRows?: number;
+    evidentPascaGroups?: LopEvidentGroup[];
+  }) => Promise<void>;
+}) {
+  return (
+    <LabeledEvidentGroupsPanel
+      lopId={lopId}
+      bucket="evident-pasca"
+      exportNote="Setiap item dimulai dari halaman baru saat Export LACT, sisa cell grid tidak dicampur dengan item berikutnya."
+      emptyText="Belum ada item label Evidence Pasca Pekerjaan. Tambahkan item label baru di atas (mis. ODP-Solid-PB-8 AS, PU-S7.0-400NM)."
+      showGps={pascaShowGps}
+      gridCols={pascaGridCols}
+      gridRows={pascaGridRows}
+      groups={pascaGroups}
+      onSavePatch={(patch) =>
+        onSavePasca({
+          evidentPascaShowGps: patch.showGps,
+          evidentPascaGridCols: patch.gridCols,
+          evidentPascaGridRows: patch.gridRows,
+          evidentPascaGroups: patch.groups,
+        })
+      }
+    />
   );
 }
 

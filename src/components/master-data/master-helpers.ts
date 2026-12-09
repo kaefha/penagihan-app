@@ -2,18 +2,24 @@ import { toast } from "sonner";
 import type {
   MasterAlatKerja,
   MasterDesignator,
+  MasterDistrict,
   MasterKontrak,
   MasterLop,
   MasterMandor,
   MasterMandorPrice,
+  MasterPelaksana,
   MasterPenandatangan,
   MasterPersonel,
   MasterSettings,
+  MasterSto,
   MasterSuratPesanan,
 } from "@/types/opname";
 
 export interface MasterDataPayload {
   lops: MasterLop[];
+  districts: MasterDistrict[];
+  stos: MasterSto[];
+  pelaksanas: MasterPelaksana[];
   designators: MasterDesignator[];
   alatKerja: MasterAlatKerja[];
   mandors: MasterMandor[];
@@ -24,6 +30,15 @@ export interface MasterDataPayload {
   penandatangans: MasterPenandatangan[];
   settings: MasterSettings;
 }
+
+export type AssignableLopEntity =
+  | "suratPesanans"
+  | "kontraks"
+  | "districts"
+  | "stos"
+  | "mandors"
+  | "pelaksanas"
+  | "personels";
 
 export const DOCUMENT_MODULE_OPTIONS = [
   "BA Survei",
@@ -65,6 +80,9 @@ export async function fetchMasterDataPayload(): Promise<MasterDataPayload> {
   const data = (await res.json()) as Partial<MasterDataPayload>;
   return {
     lops: data.lops ?? [],
+    districts: data.districts ?? [],
+    stos: data.stos ?? [],
+    pelaksanas: data.pelaksanas ?? [],
     designators: data.designators ?? [],
     alatKerja: data.alatKerja ?? [],
     mandors: data.mandors ?? [],
@@ -79,6 +97,42 @@ export async function fetchMasterDataPayload(): Promise<MasterDataPayload> {
       hdpeHargaPerMeter: 18000,
     },
   };
+}
+
+/**
+ * Tetapkan daftar LOP (dan opsional SP) ke satu entitas master data secara massal.
+ */
+export async function assignMasterEntityLops({
+  entity,
+  id,
+  lopIds,
+  spIds,
+}: {
+  entity: AssignableLopEntity;
+  id: string;
+  lopIds: string[];
+  spIds?: string[];
+}): Promise<boolean> {
+  try {
+    const res = await fetch("/api/master-data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "assignLops",
+        entity,
+        id,
+        lopIds,
+        ...(spIds ? { spIds } : {}),
+      }),
+    });
+    const result = (await res.json()) as { error?: string; assignedCount?: number };
+    if (!res.ok) throw new Error(result.error || "Gagal memperbarui penetapan LOP.");
+    toast.success(`${lopIds.length} LOP ditetapkan ke master data.`);
+    return true;
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : "Gagal menyimpan relasi LOP.");
+    return false;
+  }
 }
 
 /**
