@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/local-db";
+import { readLopDetail } from "@/lib/lop-detail-db";
 import type { HdpeUsageEntry, KasbonEntry, ProgressEntry } from "@/types/opname";
 
 export const dynamic = "force-dynamic";
 
-type OpnameEntity = "progressEntries" | "kasbonEntries" | "hdpeUsages";
+type OpnameDbEntity = "progressEntries" | "kasbonEntries" | "hdpeUsages";
+type OpnameEntity = OpnameDbEntity | "syncFromBoq";
 
 export async function GET() {
   const db = await readDb();
@@ -73,6 +75,76 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, item: entry });
     }
 
+    if (body.entity === "syncFromBoq") {
+      const targetLopId = String(body.item?.lopId || "").trim();
+      const targetLops = targetLopId
+        ? db.lops.filter((l) => l.id === targetLopId)
+        : db.lops.filter((l) => Boolean(l.mandorId));
+      const today = new Date().toISOString().slice(0, 10);
+      let syncedHdpe = 0;
+      let syncedProgress = 0;
+
+      for (const lop of targetLops) {
+        if (!lop.mandorId) continue;
+        const detail = await readLopDetail(lop.id);
+        if (detail.boqRows.length === 0) continue;
+
+        const hdpeRows = detail.boqRows.filter(
+          (r) => /hdpe/i.test(r.code) || /hdpe/i.test(r.uraian)
+        );
+        if (hdpeRows.length > 0) {
+          const hdpeDesainMeter = hdpeRows.reduce((s, r) => s + Number(r.drm || 0), 0);
+          const hdpeAktualMeter = hdpeRows.reduce((s, r) => s + Number(r.aktual || 0), 0);
+          const idx = db.hdpeUsages.findIndex(
+            (h) => h.lopId === lop.id && h.mandorId === lop.mandorId
+          );
+          if (idx >= 0) {
+            db.hdpeUsages[idx] = { ...db.hdpeUsages[idx], hdpeDesainMeter, hdpeAktualMeter };
+          } else {
+            db.hdpeUsages.push({
+              id: `hdpe-${Date.now()}-${lop.id}`,
+              lopId: lop.id,
+              mandorId: lop.mandorId,
+              hdpeDesainMeter,
+              hdpeAktualMeter,
+            });
+          }
+          syncedHdpe += 1;
+        }
+
+        for (const row of detail.boqRows) {
+          const aktual = Number(row.aktual || 0);
+          if (aktual <= 0 || !row.designatorId) continue;
+          const exists = db.progressEntries.some(
+            (p) =>
+              p.lopId === lop.id &&
+              p.mandorId === lop.mandorId &&
+              p.designatorId === row.designatorId
+          );
+          if (!exists) {
+            const drm = Number(row.drm || 0);
+            const pct = drm > 0 ? Math.min(100, Math.round((aktual / drm) * 100)) : 100;
+            db.progressEntries.push({
+              id: `prog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              tanggal: today,
+              lopId: lop.id,
+              designatorId: row.designatorId,
+              jenis: row.uraian || row.code,
+              volume: aktual,
+              satuan: row.satuan || "-",
+              progressPersen: pct,
+              alatKerjaId: db.alatKerja[0]?.id ?? "",
+              mandorId: lop.mandorId,
+            });
+            syncedProgress += 1;
+          }
+        }
+      }
+
+      await writeDb(db);
+      return NextResponse.json({ ok: true, syncedHdpe, syncedProgress });
+    }
+
     return NextResponse.json({ error: "Entity tidak valid." }, { status: 400 });
   } catch (err) {
     return NextResponse.json(
@@ -85,7 +157,7 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   try {
     const body = (await request.json()) as {
-      entity: OpnameEntity;
+      entity: OpnameDbEntity;
       item: { id: string } & Record<string, unknown>;
     };
     const db = await readDb();

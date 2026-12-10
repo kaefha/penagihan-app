@@ -17,7 +17,7 @@ export const SYSTEM_TOKEN_GUIDE: SystemTokenGuideItem[] = [
   { token: "regional", description: "Regional lokasi (mis. SUMBAGUT)", category: "Lokasi (LOP)" },
   { token: "region", description: "Alias Regional", category: "Lokasi (LOP)" },
   { token: "sto", description: "Kode STO", category: "Lokasi (LOP)" },
-  { token: "pelaksana", description: "Nama pelaksana proyek (mis. PT. TELKOM AKSES)", category: "Lokasi (LOP)" },
+  { token: "pelaksana", description: "Nama pelaksana proyek (mis. PT Mitra Akses Insani)", category: "Lokasi (LOP)" },
   { token: "mandor", description: "Nama Mandor pelaksana", category: "Lokasi (LOP)" },
   { token: "id_ihld", description: "ID IHLD", category: "Lokasi (LOP)" },
   { token: "zrmm", description: "Kode/Nama ZRMM", category: "Lokasi (LOP)" },

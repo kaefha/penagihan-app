@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { createDefaultEvidentPekerjaanTasks } from "@/components/lop/lop-helpers";
-import type { LopProjectDetail } from "@/types/opname";
+import type { AppDatabase, LopProjectDetail, MasterDesignator, MasterLop } from "@/types/opname";
 
 const DETAIL_DIR = path.join(process.cwd(), "data", "lop-details");
 export const LOP_UPLOAD_ROOT = path.resolve(process.cwd(), "data", "uploads", "lop");
@@ -13,6 +13,7 @@ export const ALLOWED_UPLOAD_BUCKETS = new Set([
   "opm",
   "otdr",
   "kml",
+  "kml-plan",
   "mancore",
   "boq",
   "form-opm",
@@ -44,7 +45,7 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
       jumlahOdp: 1,
       odpAwal: "ODP-001",
       judulKop: "",
-      pelaksana: "PT. TELKOM AKSES",
+      pelaksana: "PT Mitra Akses Insani",
       catatan: "",
       headerMode: "tif",
       headerProyek: "",
@@ -61,11 +62,12 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
     evidentPasca: [],
     evidentPascaShowGps: false,
     evidentPascaGridCols: 3,
-    evidentPascaGridRows: 2,
+    evidentPascaGridRows: 4,
     evidentPascaGroups: [],
     surveiLingkunganFiles: [],
     otdrFiles: [],
     kmlFiles: [],
+    kmlPlanFiles: [],
     mancoreFiles: [],
     boqRows: [],
     boqAttachments: [],
@@ -74,7 +76,7 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
     ndeUtFiles: [],
     evidentUtShowGps: false,
     evidentUtGridCols: 3,
-    evidentUtGridRows: 2,
+    evidentUtGridRows: 4,
     evidentUtGroups: [],
     tokenOverrides: {},
   };
@@ -163,13 +165,14 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
       evidentPasca: legacyPasca,
       evidentPascaShowGps: Boolean(parsed.evidentPascaShowGps),
       evidentPascaGridCols: Number(parsed.evidentPascaGridCols) || 3,
-      evidentPascaGridRows: Number(parsed.evidentPascaGridRows) || 2,
+      evidentPascaGridRows: Number(parsed.evidentPascaGridRows) || 4,
       evidentPascaGroups: pascaGroups,
       surveiLingkunganFiles: Array.isArray(parsed.surveiLingkunganFiles)
         ? parsed.surveiLingkunganFiles
         : [],
       otdrFiles: Array.isArray(parsed.otdrFiles) ? parsed.otdrFiles : [],
       kmlFiles: Array.isArray(parsed.kmlFiles) ? parsed.kmlFiles : [],
+      kmlPlanFiles: Array.isArray(parsed.kmlPlanFiles) ? parsed.kmlPlanFiles : [],
       mancoreFiles: Array.isArray(parsed.mancoreFiles) ? parsed.mancoreFiles : [],
       boqRows: Array.isArray(parsed.boqRows) ? parsed.boqRows : [],
       boqAttachments: Array.isArray(parsed.boqAttachments) ? parsed.boqAttachments : [],
@@ -178,7 +181,7 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
       ndeUtFiles: Array.isArray(parsed.ndeUtFiles) ? parsed.ndeUtFiles : [],
       evidentUtShowGps: Boolean(parsed.evidentUtShowGps),
       evidentUtGridCols: Number(parsed.evidentUtGridCols) || 3,
-      evidentUtGridRows: Number(parsed.evidentUtGridRows) || 2,
+      evidentUtGridRows: Number(parsed.evidentUtGridRows) || 4,
       evidentUtGroups: Array.isArray(parsed.evidentUtGroups) ? parsed.evidentUtGroups : [],
     };
   } catch {
@@ -192,6 +195,111 @@ export async function writeLopDetail(lopId: string, detail: LopProjectDetail): P
   await fs.mkdir(DETAIL_DIR, { recursive: true });
   const filePath = path.join(DETAIL_DIR, `${safeId}.json`);
   await fs.writeFile(filePath, JSON.stringify({ ...detail, lopId }, null, 2), "utf-8");
+}
+
+/**
+ * Daftar semua `lopId` yang sudah memiliki file detail tersimpan di `data/lop-details`.
+ */
+export async function listSavedLopDetailIds(): Promise<string[]> {
+  try {
+    const entries = await fs.readdir(DETAIL_DIR, { withFileTypes: true });
+    return entries
+      .filter((e) => e.isFile() && e.name.endsWith(".json"))
+      .map((e) => e.name.slice(0, -5));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Sinkronkan perubahan Master Designator (kode, uraian, satuan, harga material & jasa)
+ * ke baris BOQ pada `data/lop-details/*.json` yang memakai designator tersebut.
+ */
+export async function syncDesignatorToSavedLopDetails(
+  designator: MasterDesignator,
+  db: AppDatabase
+): Promise<number> {
+  const ids = await listSavedLopDetailIds();
+  const desKontrak = designator.kontrakId || "";
+  const desCodeLower = designator.code.trim().toLowerCase();
+  const mat = Number(designator.hargaMaterial ?? 0);
+  const jasa = Number(designator.hargaJasa ?? 0);
+  const fallback = Number(designator.hargaSatuan ?? 0);
+  const nextMat = mat > 0 || jasa > 0 ? mat : 0;
+  const nextJasa = mat > 0 || jasa > 0 ? jasa : fallback;
+  let updatedCount = 0;
+
+  for (const lopId of ids) {
+    const detail = await readLopDetail(lopId);
+    if (detail.boqRows.length === 0) continue;
+    const lop = db.lops.find((l) => l.id === lopId);
+    const sp = lop?.suratPesananId
+      ? db.suratPesanans.find((s) => s.id === lop.suratPesananId)
+      : undefined;
+    const lopKontrak = lop?.kontrakId || sp?.kontrakId || "";
+
+    // Pastikan designator khusus KHS tidak menimpa LOP dari KHS lain
+    if (desKontrak && lopKontrak && desKontrak !== lopKontrak) continue;
+
+    let changed = false;
+    const nextRows = detail.boqRows.map((row) => {
+      const matchById = row.designatorId === designator.id;
+      const matchByCode =
+        !row.designatorId && row.code.trim().toLowerCase() === desCodeLower;
+      if (!matchById && !matchByCode) return row;
+      if (
+        row.designatorId === designator.id &&
+        row.code === designator.code &&
+        row.uraian === designator.jenis &&
+        row.satuan === designator.satuan &&
+        row.hargaMaterial === nextMat &&
+        row.hargaJasa === nextJasa
+      ) {
+        return row;
+      }
+      changed = true;
+      return {
+        ...row,
+        designatorId: designator.id,
+        code: designator.code,
+        uraian: designator.jenis,
+        satuan: designator.satuan,
+        hargaMaterial: nextMat,
+        hargaJasa: nextJasa,
+      };
+    });
+
+    if (changed) {
+      await writeLopDetail(lopId, { ...detail, boqRows: nextRows });
+      updatedCount += 1;
+    }
+  }
+  return updatedCount;
+}
+
+/**
+ * Sinkronkan `pelaksana` pada `opmConfig` di `data/lop-details/<id>.json` agar selalu selaras dengan Master LOP.
+ */
+export async function syncLopMasterToSavedDetail(lop: MasterLop): Promise<void> {
+  const safeId = sanitizePathSegment(lop.id);
+  if (!safeId) return;
+  const filePath = path.join(DETAIL_DIR, `${safeId}.json`);
+  try {
+    await fs.access(filePath);
+  } catch {
+    return;
+  }
+  const detail = await readLopDetail(lop.id);
+  const nextPelaksana = lop.pelaksana || "PT Mitra Akses Insani";
+  if (detail.opmConfig.pelaksana !== nextPelaksana) {
+    await writeLopDetail(lop.id, {
+      ...detail,
+      opmConfig: {
+        ...detail.opmConfig,
+        pelaksana: nextPelaksana,
+      },
+    });
+  }
 }
 
 /**

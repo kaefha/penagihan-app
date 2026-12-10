@@ -104,6 +104,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   // LOP form & edit
   const [lopDialogOpen, setLopDialogOpen] = useState(false);
   const [lopEditId, setLopEditId] = useState<string | null>(null);
+  const [lopCustomId, setLopCustomId] = useState("");
   const [lopName, setLopName] = useState("");
   const [lopDistrictId, setLopDistrictId] = useState("NONE");
   const [lopArea, setLopArea] = useState("");
@@ -232,9 +233,9 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
     return lops.filter((l) => l.region === lopRegionFilter);
   }, [lops, lopRegionFilter]);
 
-  const lopTable = useTableSortFilter<MasterLop, "name" | "area" | "region">(
+  const lopTable = useTableSortFilter<MasterLop, "id" | "name" | "area" | "region">(
     regionFilteredLops,
-    useCallback((r) => `${r.name} ${r.area} ${r.region}`, []),
+    useCallback((r) => `${r.id} ${r.name} ${r.area} ${r.region}`, []),
     useCallback((r, k) => r[k] ?? "", [])
   );
 
@@ -328,6 +329,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
             sort={lopTable.sort}
             onSortChange={lopTable.setSort}
             sortOptions={[
+              { key: "id", label: "ID LOP" },
               { key: "name", label: "Nama LOP" },
               { key: "area", label: "Area" },
               { key: "region", label: "Region" },
@@ -337,6 +339,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                 type="button"
                 onClick={() => {
                   setLopEditId(null);
+                  setLopCustomId("");
                   setLopName("");
                   setLopDistrictId(districts[0]?.id ?? "NONE");
                   setLopArea(districts[0]?.name ?? "");
@@ -524,6 +527,12 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                 <TableHeader>
                   <TableRow>
                     <SortableTableHead
+                      label="ID LOP"
+                      sortKey="id"
+                      sort={lopTable.sort}
+                      onSort={lopTable.toggleSort}
+                    />
+                    <SortableTableHead
                       label="Nama LOP"
                       sortKey="name"
                       sort={lopTable.sort}
@@ -548,6 +557,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   {lopTable.pagedRows.length > 0 ? (
                     lopTable.pagedRows.map((l) => (
                       <TableRow key={l.id}>
+                        <TableCell className="font-mono text-xs text-muted-foreground">{l.id}</TableCell>
                         <TableCell className="font-medium">{l.name}</TableCell>
                         <TableCell>{l.area || "-"}</TableCell>
                         <TableCell>{l.region || "-"}</TableCell>
@@ -558,6 +568,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                               size="icon"
                               onClick={() => {
                                 setLopEditId(l.id);
+                                setLopCustomId(l.id);
                                 setLopName(l.name);
                                 setLopDistrictId(l.districtId || "NONE");
                                 setLopArea(l.area);
@@ -580,7 +591,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                     ))
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={4} className="text-center text-muted-foreground">
+                      <TableCell colSpan={5} className="text-center text-muted-foreground">
                         Tidak ada data LOP yang cocok.
                       </TableCell>
                     </TableRow>
@@ -604,6 +615,11 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   void saveEntity(
                     "lops",
                     {
+                      ...(lopEditId
+                        ? { nextId: lopCustomId.trim() || lopEditId }
+                        : lopCustomId.trim()
+                          ? { id: lopCustomId.trim() }
+                          : {}),
                       name: lopName,
                       districtId: lopDistrictId === "NONE" ? "" : lopDistrictId,
                       area: lopArea,
@@ -618,6 +634,15 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                 }}
                 className="space-y-4"
               >
+                <div className="space-y-1.5">
+                  <Label className="text-xs">ID LOP</Label>
+                  <Input
+                    placeholder="Contoh: lop-mdx054 (kosongkan untuk otomatis)"
+                    value={lopCustomId}
+                    onChange={(e) => setLopCustomId(e.target.value)}
+                    required={Boolean(lopEditId)}
+                  />
+                </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs">Nama / Kode LOP</Label>
                   <Input

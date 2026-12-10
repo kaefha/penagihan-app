@@ -30,8 +30,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SYSTEM_TOKEN_GUIDE } from "@/lib/doc-tokens";
-import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
+import {
+  normalizeBactBautEvidenceSettings,
+  normalizeSurveyEvidenceSettings,
+} from "@/lib/survey-evidence-settings";
 import type {
+  BactBautEvidenceSettings,
   CanvasDocumentModel,
   CanvasDocumentPatchPayload,
   CanvasImageItem,
@@ -51,6 +55,7 @@ import type {
 import { SurveyEvidenceSettingsPanel } from "@/components/templates/SurveyEvidenceSettingsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -414,6 +419,8 @@ export function TemplateCanvasEditorDialog({
   const [tableEdits, setTableEdits] = useState<Record<number, EditableTableState>>({});
   const [marginEdit, setMarginEdit] = useState<CanvasPageMarginPatch | null>(null);
   const [surveyEvidenceEdit, setSurveyEvidenceEdit] = useState<SurveyEvidenceSettings | null>(null);
+  const [bactBautEvidenceEdit, setBactBautEvidenceEdit] =
+    useState<BactBautEvidenceSettings | null>(null);
   const [applyingEvidence, setApplyingEvidence] = useState(false);
 
   // State seleksi aktif
@@ -838,13 +845,20 @@ export function TemplateCanvasEditorDialog({
       normalizeSurveyEvidenceSettings(activeTemplateMeta?.manifest?.surveyEvidence),
     [surveyEvidenceEdit, activeTemplateMeta]
   );
+  const activeBactBautEvidence = useMemo(
+    () =>
+      bactBautEvidenceEdit ??
+      normalizeBactBautEvidenceSettings(activeTemplateMeta?.manifest?.bactBautEvidence),
+    [bactBautEvidenceEdit, activeTemplateMeta]
+  );
 
   const dirtyCount =
     Object.keys(edits).length +
     Object.keys(imageEdits).length +
     Object.keys(tableEdits).length +
     (marginEdit ? 1 : 0) +
-    (surveyEvidenceEdit ? 1 : 0);
+    (surveyEvidenceEdit ? 1 : 0) +
+    (bactBautEvidenceEdit ? 1 : 0);
 
   const selectedOrig = selectedParaIndex !== null ? origMap[selectedParaIndex] ?? null : null;
   const selectedState = selectedOrig ? getParaState(selectedOrig) : null;
@@ -859,6 +873,60 @@ export function TemplateCanvasEditorDialog({
     if (model?.page.defaultFontFamily) set.add(model.page.defaultFontFamily);
     return Array.from(set);
   }, [selectedState, model]);
+
+  const canvasPages = useMemo(() => {
+    if (!model) return [];
+    type IndexedBlock = {
+      block: (typeof model.blocks)[number];
+      globalTableIdx?: number;
+      blockKey: number;
+    };
+    const pages: IndexedBlock[][] = [];
+    let curPage: IndexedBlock[] = [];
+    let tableCursor = 0;
+
+    const flushPage = () => {
+      if (curPage.length > 0) {
+        pages.push(curPage);
+        curPage = [];
+      }
+    };
+
+    model.blocks.forEach((blk, bIdx) => {
+      if (blk.kind === "table") {
+        curPage.push({
+          block: blk,
+          globalTableIdx: tableCursor++,
+          blockKey: bIdx,
+        });
+        return;
+      }
+
+      const p = blk.paragraph;
+      const isPureSpacer = !p.text.trim() && !p.hasImage && !p.hasHorizontalRule;
+
+      if (p.hasPageBreak) {
+        flushPage();
+        if (!isPureSpacer) {
+          curPage.push({ block: blk, blockKey: bIdx });
+        }
+        return;
+      }
+
+      if (p.hasSectBreak) {
+        if (!isPureSpacer) {
+          curPage.push({ block: blk, blockKey: bIdx });
+        }
+        flushPage();
+        return;
+      }
+
+      curPage.push({ block: blk, blockKey: bIdx });
+    });
+    flushPage();
+    if (pages.length === 0) pages.push([]);
+    return pages;
+  }, [model]);
 
   function buildCanvasPatchPayload(): CanvasDocumentPatchPayload {
     return {
@@ -894,6 +962,8 @@ export function TemplateCanvasEditorDialog({
     saveMode: "overwrite" | "newVersion";
     surveyEvidence?: SurveyEvidenceSettings;
     rebuildSurveyPrototype?: boolean;
+    bactBautEvidence?: BactBautEvidenceSettings;
+    rebuildBactBautPrototype?: boolean;
     successMessage?: string;
   }) {
     if (!template) return;
@@ -907,6 +977,8 @@ export function TemplateCanvasEditorDialog({
         edits: payload,
         surveyEvidence: opts.surveyEvidence,
         rebuildSurveyPrototype: opts.rebuildSurveyPrototype,
+        bactBautEvidence: opts.bactBautEvidence,
+        rebuildBactBautPrototype: opts.rebuildBactBautPrototype,
       }),
     });
     const json = (await res.json()) as {
@@ -926,6 +998,7 @@ export function TemplateCanvasEditorDialog({
     setTableEdits({});
     setMarginEdit(null);
     setSurveyEvidenceEdit(null);
+    setBactBautEvidenceEdit(null);
     toast.success(
       opts.successMessage ??
         (opts.saveMode === "newVersion"
@@ -944,11 +1017,32 @@ export function TemplateCanvasEditorDialog({
         surveyEvidence: surveyEvidenceEdit ?? undefined,
         rebuildSurveyPrototype:
           template.docType === "ba-survei" && Boolean(surveyEvidenceEdit),
+        bactBautEvidence: bactBautEvidenceEdit ?? undefined,
+        rebuildBactBautPrototype:
+          (template.docType === "bact" || template.docType === "baut") &&
+          Boolean(bactBautEvidenceEdit),
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal menyimpan template.");
     } finally {
       setSavingMode(null);
+    }
+  }
+
+  async function handleApplyBactBautEvidence() {
+    if (!template || (template.docType !== "bact" && template.docType !== "baut")) return;
+    setApplyingEvidence(true);
+    try {
+      await submitCanvasUpdate({
+        saveMode: "overwrite",
+        bactBautEvidence: activeBactBautEvidence,
+        rebuildBactBautPrototype: true,
+        successMessage: `Komponen & grid Evidence ${DOC_LABELS[template.docType] ?? template.docType} diperbarui di Canvas.`,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menerapkan setting Evidence.");
+    } finally {
+      setApplyingEvidence(false);
     }
   }
 
@@ -985,14 +1079,14 @@ export function TemplateCanvasEditorDialog({
     return { borderTop: top, borderBottom: bottom, borderLeft: left, borderRight: right };
   }
 
-  function renderSelectableImage(origImg: CanvasImageItem) {
+  function renderSelectableImage(origImg: CanvasImageItem, keyPrefix = "") {
     const st = getImageState(origImg);
     const isSel = selectedImageId === origImg.id;
     const isEdited = Boolean(imageEdits[origImg.id]);
 
     return (
       <div
-        key={origImg.id}
+        key={`${keyPrefix}${origImg.id}`}
         role="button"
         tabIndex={0}
         onClick={(e) => {
@@ -1061,18 +1155,13 @@ export function TemplateCanvasEditorDialog({
       textAlign: textAlignCss,
       fontFamily: resolveCssFontFamily(st.fontFamily),
       fontSize: `${st.fontSizePt}pt`,
-    } as const;
+      whiteSpace: "pre-wrap" as const,
+      tabSize: 4,
+    };
 
     if (orig.hasImage && !orig.text.trim()) {
       return (
         <div key={orig.paraIndex} style={paraBoxStyle}>
-          {orig.hasPageBreak && (
-            <div className="my-4 flex items-center gap-2 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
-              <span className="h-px flex-1 border-t border-dashed border-zinc-300" />
-              <span>Halaman Baru</span>
-              <span className="h-px flex-1 border-t border-dashed border-zinc-300" />
-            </div>
-          )}
           {orig.hasHorizontalRule && (
             <div className="my-1.5 border-b-[1.5px] border-zinc-900" />
           )}
@@ -1106,54 +1195,66 @@ export function TemplateCanvasEditorDialog({
         key={orig.paraIndex}
         style={{ marginTop: paraBoxStyle.marginTop, marginBottom: paraBoxStyle.marginBottom }}
       >
-        {orig.hasPageBreak && (
-          <div className="my-4 flex items-center gap-2 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
-            <span className="h-px flex-1 border-t border-dashed border-zinc-300" />
-            <span>Halaman Baru</span>
-            <span className="h-px flex-1 border-t border-dashed border-zinc-300" />
-          </div>
-        )}
-
         {isSelected && orig.editable ? (
-          <div className="rounded border border-sky-500 bg-sky-50/40 px-1 py-0.5 ring-2 ring-sky-500/20">
-            <textarea
-              ref={textareaRef}
-              autoFocus
-              rows={Math.max(1, st.text.split("\n").length)}
-              value={st.text}
-              onChange={(e) => {
-                const nextVal = e.target.value;
-                cursorSelectionRef.current = {
-                  start: e.target.selectionStart ?? nextVal.length,
-                  end: e.target.selectionEnd ?? nextVal.length,
-                };
-                setSelectedSnippet("");
-                updateSelectedPatch((prev) => ({ ...prev, text: nextVal }));
-              }}
-              onSelect={(e) => syncTextareaSelection(e.currentTarget)}
-              onClick={(e) => syncTextareaSelection(e.currentTarget)}
-              onKeyUp={(e) => syncTextareaSelection(e.currentTarget)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                const dropped = e.dataTransfer.getData("text/plain");
-                const tkMatch = dropped.match(/^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$/);
-                if (tkMatch?.[1]) {
-                  insertTokenIntoPara(orig.paraIndex, tkMatch[1], true);
-                }
-              }}
-              className={`w-full resize-none bg-transparent outline-none ${
-                st.bold ? "font-bold" : "font-normal"
-              } ${st.italic ? "italic" : ""} ${st.underline ? "underline" : ""}`}
-              style={{
-                fontFamily: paraBoxStyle.fontFamily,
-                fontSize: paraBoxStyle.fontSize,
-                lineHeight: paraBoxStyle.lineHeight,
-                textAlign: textAlignCss,
-                textIndent: paraBoxStyle.textIndent,
-              }}
-              placeholder="Ketik teks atau klik/drag {{token}} dari panel kanan..."
-            />
+          <div
+            className="min-h-[1.15em] rounded-xs bg-sky-50/40 outline outline-1 outline-sky-500 ring-2 ring-sky-500/20"
+            style={{
+              fontFamily: paraBoxStyle.fontFamily,
+              fontSize: paraBoxStyle.fontSize,
+              lineHeight: paraBoxStyle.lineHeight,
+              textAlign: textAlignCss,
+              paddingLeft: paraBoxStyle.paddingLeft,
+            }}
+          >
+            <div className={orig.listMarker ? "flex items-start gap-2" : undefined}>
+              {orig.listMarker && (
+                <span className="shrink-0 select-none" style={{ minWidth: "14px" }}>
+                  {orig.listMarker}
+                </span>
+              )}
+              <textarea
+                ref={textareaRef}
+                autoFocus
+                rows={Math.max(1, st.text.split("\n").length)}
+                value={st.text}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  cursorSelectionRef.current = {
+                    start: e.target.selectionStart ?? nextVal.length,
+                    end: e.target.selectionEnd ?? nextVal.length,
+                  };
+                  setSelectedSnippet("");
+                  updateSelectedPatch((prev) => ({ ...prev, text: nextVal }));
+                }}
+                onSelect={(e) => syncTextareaSelection(e.currentTarget)}
+                onClick={(e) => syncTextareaSelection(e.currentTarget)}
+                onKeyUp={(e) => syncTextareaSelection(e.currentTarget)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const dropped = e.dataTransfer.getData("text/plain");
+                  const tkMatch = dropped.match(/^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$/);
+                  if (tkMatch?.[1]) {
+                    insertTokenIntoPara(orig.paraIndex, tkMatch[1], true);
+                  }
+                }}
+                className={`m-0 block w-full resize-none border-0 bg-transparent p-0 align-top outline-none ${
+                  orig.listMarker ? "min-w-0 flex-1" : ""
+                } ${st.bold ? "font-bold" : "font-normal"} ${st.italic ? "italic" : ""} ${
+                  st.underline ? "underline" : ""
+                }`}
+                style={{
+                  fontFamily: paraBoxStyle.fontFamily,
+                  fontSize: paraBoxStyle.fontSize,
+                  lineHeight: paraBoxStyle.lineHeight,
+                  textAlign: textAlignCss,
+                  textIndent: paraBoxStyle.textIndent,
+                  whiteSpace: "pre-wrap",
+                  tabSize: 4,
+                }}
+                placeholder="Ketik teks atau klik/drag {{token}} dari panel kanan..."
+              />
+            </div>
           </div>
         ) : (
           <div
@@ -1192,6 +1293,8 @@ export function TemplateCanvasEditorDialog({
               textAlign: textAlignCss,
               paddingLeft: paraBoxStyle.paddingLeft,
               textIndent: paraBoxStyle.textIndent,
+              whiteSpace: "pre-wrap",
+              tabSize: 4,
             }}
           >
             {orig.listMarker ? (
@@ -1243,8 +1346,6 @@ export function TemplateCanvasEditorDialog({
       </div>
     );
   }
-
-  let runningTableCounter = 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1859,223 +1960,272 @@ export function TemplateCanvasEditorDialog({
                 {errorMsg}
               </div>
             ) : model ? (
-              <div
-                className="mx-auto bg-white text-zinc-900 shadow-md"
-                style={{
-                  width: `${model.page.widthPx}px`,
-                  minHeight: `${model.page.heightPx}px`,
-                  paddingTop: `${activeMargins.marginTopPx}px`,
-                  paddingRight: `${activeMargins.marginRightPx}px`,
-                  paddingBottom: `${activeMargins.marginBottomPx}px`,
-                  paddingLeft: `${activeMargins.marginLeftPx}px`,
-                  fontFamily: resolveCssFontFamily(model.page.defaultFontFamily),
-                  fontSize: `${model.page.defaultFontSizePt}pt`,
-                  lineHeight: model.page.defaultLineHeight || 1.15,
-                  zoom: zoomPct / 100,
-                }}
-                onClick={() => {
-                  // Tetap biarkan klik area kosong tidak mereset
-                }}
-              >
-                {/* Header Dokumen Word dengan resize logo interaktif */}
-                {model.headerItems.length > 0 && (
-                  <div
-                    className="relative flex w-full items-center justify-between"
-                    style={{
-                      marginTop: `${Math.max(-Math.round(activeMargins.marginTopPx * 0.65), model.page.headerOffsetPx - activeMargins.marginTopPx)}px`,
-                      marginBottom: "14px",
-                      minHeight: `${Math.max(
-                        ...model.headerItems.map((h) => getImageState(h).heightPx),
-                        36
-                      )}px`,
-                    }}
-                  >
-                    {(() => {
-                      const leftLogos = model.headerItems.filter(
-                        (h) => getImageState(h).align === "left"
-                      );
-                      const centerLogos = model.headerItems.filter(
-                        (h) => getImageState(h).align === "center"
-                      );
-                      const rightLogos = model.headerItems.filter(
-                        (h) => getImageState(h).align === "right"
-                      );
-                      return (
-                        <>
-                          <div className="flex items-center gap-3">
-                            {leftLogos.map((h) => renderSelectableImage(h))}
-                          </div>
-                          {centerLogos.length > 0 && (
-                            <div className="flex items-center gap-3">
-                              {centerLogos.map((h) => renderSelectableImage(h))}
-                            </div>
-                          )}
-                          <div className="flex items-center gap-3">
-                            {rightLogos.map((h) => renderSelectableImage(h))}
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
-
-                {model.blocks.map((block, bIdx) => {
-                  if (block.kind === "paragraph") {
-                    return renderEditableParagraph(block.paragraph);
-                  }
-
-                  const tIdx = runningTableCounter++;
-                  const tState = getTableState(tIdx);
-                  const activeCols =
-                    tState.colWidths.length > 0 ? tState.colWidths : block.colWidths;
-                  const totalDxa = activeCols.reduce((a, b) => a + b, 0) || 1;
-                  const computedTotalWidthPx = Math.round((totalDxa / 15) * 10) / 10;
-                  const isTableActive = selectedTableCtx?.tableIndex === tIdx;
-
-                  return (
+              <div className="flex flex-col items-center gap-6 py-1">
+                {canvasPages.map((pageBlocks, pageIdx) => (
+                  <div key={`sheet-${pageIdx}`} className="flex flex-col items-center gap-1.5">
                     <div
-                      key={`tbl-${bIdx}`}
-                      className={`relative ${
-                        isTableActive ? "outline outline-1 outline-sky-400/70" : ""
-                      }`}
+                      className="flex w-full items-center justify-between px-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                      style={{ width: `${model.page.widthPx}px`, zoom: zoomPct / 100 }}
                     >
-                      <table
-                        className="border-collapse"
-                        style={{
-                          width: `${Math.min(
-                            computedTotalWidthPx,
-                            model.page.widthPx -
-                              activeMargins.marginLeftPx -
-                              activeMargins.marginRightPx +
-                              40
-                          )}px`,
-                          maxWidth: "100%",
-                          tableLayout: "fixed",
-                        }}
-                      >
-                        {activeCols.length > 0 && (
-                          <colgroup>
-                            {activeCols.map((w, ci) => (
-                              <col
-                                key={ci}
-                                style={{ width: `${((w / totalDxa) * 100).toFixed(2)}%` }}
-                              />
-                            ))}
-                          </colgroup>
-                        )}
-                        <tbody>
-                          {block.rows.map((row, rIdx) => {
-                            const rowH =
-                              tState.rowHeightsPx[rIdx] ?? row.minHeightPx;
-                            return (
-                              <tr
-                                key={rIdx}
-                                style={rowH ? { height: `${rowH}px` } : undefined}
-                              >
-                                {row.cells.map((cell, cIdx) => {
-                                  const borderStyles = getCellBorderStyle(
-                                    block.borders,
-                                    rIdx,
-                                    block.rows.length,
-                                    cIdx,
-                                    row.cells.length
-                                  );
-                                  const showColHandle =
-                                    isTableActive &&
-                                    rIdx === 0 &&
-                                    cIdx < row.cells.length - 1 &&
-                                    cell.gridSpan === 1 &&
-                                    cIdx < activeCols.length - 1;
+                      <span>
+                        Halaman {pageIdx + 1} dari {canvasPages.length}
+                      </span>
+                      <span className="text-[10px] text-zinc-500">
+                        {pxToCm(model.page.widthPx)} × {pxToCm(model.page.heightPx)} cm
+                      </span>
+                    </div>
+
+                    <div
+                      className="mx-auto bg-white text-zinc-900 shadow-md ring-1 ring-black/10"
+                      style={{
+                        width: `${model.page.widthPx}px`,
+                        minHeight: `${model.page.heightPx}px`,
+                        paddingTop: `${activeMargins.marginTopPx}px`,
+                        paddingRight: `${activeMargins.marginRightPx}px`,
+                        paddingBottom: `${activeMargins.marginBottomPx}px`,
+                        paddingLeft: `${activeMargins.marginLeftPx}px`,
+                        fontFamily: resolveCssFontFamily(model.page.defaultFontFamily),
+                        fontSize: `${model.page.defaultFontSizePt}pt`,
+                        lineHeight: model.page.defaultLineHeight || 1.15,
+                        zoom: zoomPct / 100,
+                      }}
+                    >
+                      {/* Header Dokumen Word pada setiap halaman */}
+                      {model.headerItems.length > 0 && (
+                        <div
+                          className="relative flex w-full items-center justify-between"
+                          style={{
+                            marginTop: `${Math.max(-Math.round(activeMargins.marginTopPx * 0.65), model.page.headerOffsetPx - activeMargins.marginTopPx)}px`,
+                            marginBottom: "14px",
+                            minHeight: `${Math.max(
+                              ...model.headerItems.map((h) => getImageState(h).heightPx),
+                              36
+                            )}px`,
+                          }}
+                        >
+                          {model.headerItems.some((h) => getImageState(h).align === "left") ||
+                          model.headerItems.some((h) => getImageState(h).align === "center") ||
+                          model.headerItems.some((h) => getImageState(h).align === "right") ? (
+                            <>
+                              <div className="flex items-center gap-3">
+                                {model.headerItems
+                                  .filter((h) => getImageState(h).align === "left")
+                                  .map((h) => renderSelectableImage(h, `p${pageIdx}-`))}
+                              </div>
+                              {model.headerItems.some((h) => getImageState(h).align === "center") && (
+                                <div className="flex items-center gap-3">
+                                  {model.headerItems
+                                    .filter((h) => getImageState(h).align === "center")
+                                    .map((h) => renderSelectableImage(h, `p${pageIdx}-`))}
+                                </div>
+                              )}
+                              <div className="flex items-center gap-3">
+                                {model.headerItems
+                                  .filter((h) => getImageState(h).align === "right")
+                                  .map((h) => renderSelectableImage(h, `p${pageIdx}-`))}
+                              </div>
+                            </>
+                          ) : null}
+                        </div>
+                      )}
+
+                      {pageBlocks.map(({ block, globalTableIdx, blockKey }) => {
+                        if (block.kind === "paragraph") {
+                          return renderEditableParagraph(block.paragraph);
+                        }
+
+                        const tIdx = globalTableIdx ?? 0;
+                        const tState = getTableState(tIdx);
+                        const activeCols =
+                          tState.colWidths.length > 0 ? tState.colWidths : block.colWidths;
+                        const totalDxa = activeCols.reduce((a, b) => a + b, 0) || 1;
+                        const computedTotalWidthPx = Math.round((totalDxa / 15) * 10) / 10;
+                        const isTableActive = selectedTableCtx?.tableIndex === tIdx;
+                        const tableMarginCls =
+                          block.tableAlign === "center"
+                            ? "mx-auto"
+                            : block.tableAlign === "right"
+                              ? "ml-auto"
+                              : "";
+
+                        // Hitung rowSpan untuk sel vertical-merge (vMerge="restart" .. "continue")
+                        const rowSpanByPos = new Map<string, number>();
+                        block.rows.forEach((row, rIdx) => {
+                          row.cells.forEach((cell, cIdx) => {
+                            if (cell.vMerge === "restart") {
+                              let span = 1;
+                              for (let rr = rIdx + 1; rr < block.rows.length; rr += 1) {
+                                const below = block.rows[rr]?.cells[cIdx];
+                                if (below && below.vMerge === "continue") {
+                                  span += 1;
+                                } else {
+                                  break;
+                                }
+                              }
+                              rowSpanByPos.set(`${rIdx}:${cIdx}`, span);
+                            }
+                          });
+                        });
+
+                        return (
+                          <div
+                            key={`tbl-${blockKey}`}
+                            className={`relative ${
+                              isTableActive ? "outline outline-1 outline-sky-400/70" : ""
+                            }`}
+                          >
+                            <table
+                              className={`border-collapse ${tableMarginCls}`}
+                              style={{
+                                width: `${Math.min(
+                                  computedTotalWidthPx,
+                                  model.page.widthPx -
+                                    activeMargins.marginLeftPx -
+                                    activeMargins.marginRightPx +
+                                    40
+                                )}px`,
+                                maxWidth: "100%",
+                                tableLayout: "fixed",
+                              }}
+                            >
+                              {activeCols.length > 0 && (
+                                <colgroup>
+                                  {activeCols.map((w, ci) => (
+                                    <col
+                                      key={ci}
+                                      style={{ width: `${((w / totalDxa) * 100).toFixed(2)}%` }}
+                                    />
+                                  ))}
+                                </colgroup>
+                              )}
+                              <tbody>
+                                {block.rows.map((row, rIdx) => {
+                                  const rowH = tState.rowHeightsPx[rIdx] ?? row.minHeightPx;
                                   return (
-                                    <td
-                                      key={cIdx}
-                                      colSpan={cell.gridSpan > 1 ? cell.gridSpan : undefined}
-                                      className="relative"
-                                      style={{
-                                        ...borderStyles,
-                                        verticalAlign: cell.vAlign ?? "top",
-                                        backgroundColor: cell.shadingFill
-                                          ? `#${cell.shadingFill}`
-                                          : undefined,
-                                        paddingTop: `${cell.paddingTopPx}px`,
-                                        paddingRight: `${cell.paddingRightPx}px`,
-                                        paddingBottom: `${cell.paddingBottomPx}px`,
-                                        paddingLeft: `${cell.paddingLeftPx}px`,
-                                      }}
+                                    <tr
+                                      key={rIdx}
+                                      style={rowH ? { height: `${rowH}px` } : undefined}
                                     >
-                                      {cell.paragraphs.map((p) => renderEditableParagraph(p))}
-                                      {showColHandle && (
-                                        <div
-                                          role="separator"
-                                          aria-orientation="vertical"
-                                          onPointerDown={(e) =>
-                                            startTableColResizeDrag(e, tIdx, cIdx)
-                                          }
-                                          className="absolute top-0 -right-1 z-10 h-full w-2 cursor-col-resize bg-sky-500/20 opacity-0 transition-opacity hover:bg-sky-500/60 hover:opacity-100"
-                                          title="Seret untuk mengatur lebar kolom"
-                                        />
-                                      )}
-                                    </td>
+                                      {row.cells.map((cell, cIdx) => {
+                                        if (cell.vMerge === "continue") {
+                                          return null;
+                                        }
+                                        const cellRowSpan = rowSpanByPos.get(`${rIdx}:${cIdx}`) ?? 1;
+                                        const borderStyles = getCellBorderStyle(
+                                          block.borders,
+                                          rIdx,
+                                          block.rows.length,
+                                          cIdx,
+                                          row.cells.length
+                                        );
+                                        const showColHandle =
+                                          isTableActive &&
+                                          rIdx === 0 &&
+                                          cIdx < row.cells.length - 1 &&
+                                          cell.gridSpan === 1 &&
+                                          cIdx < activeCols.length - 1;
+                                        return (
+                                          <td
+                                            key={cIdx}
+                                            colSpan={cell.gridSpan > 1 ? cell.gridSpan : undefined}
+                                            rowSpan={cellRowSpan > 1 ? cellRowSpan : undefined}
+                                            className="relative box-border"
+                                            style={{
+                                              ...borderStyles,
+                                              verticalAlign: cell.vAlign ?? "top",
+                                              backgroundColor: cell.shadingFill
+                                                ? `#${cell.shadingFill}`
+                                                : undefined,
+                                              paddingTop: `${cell.paddingTopPx}px`,
+                                              paddingRight: `${cell.paddingRightPx}px`,
+                                              paddingBottom: `${cell.paddingBottomPx}px`,
+                                              paddingLeft: `${cell.paddingLeftPx}px`,
+                                            }}
+                                          >
+                                            {cell.paragraphs.map((p) => renderEditableParagraph(p))}
+                                            {showColHandle && (
+                                              <div
+                                                role="separator"
+                                                aria-orientation="vertical"
+                                                onPointerDown={(e) =>
+                                                  startTableColResizeDrag(e, tIdx, cIdx)
+                                                }
+                                                className="absolute top-0 -right-1 z-10 h-full w-2 cursor-col-resize bg-sky-500/20 opacity-0 transition-opacity hover:bg-sky-500/60 hover:opacity-100"
+                                                title="Seret untuk mengatur lebar kolom"
+                                              />
+                                            )}
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
                                   );
                                 })}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             ) : null}
           </div>
 
-          {/* Sidebar Kanan: Pemetaan Token, Peta Struktur, & Setting Evidence (BA Survei) */}
+          {/* Sidebar Kanan: Pemetaan Token, Peta Struktur, & Setting Evidence */}
           <aside className="flex h-72 w-full shrink-0 flex-col gap-2.5 overflow-hidden rounded-lg border bg-card p-3 lg:h-full lg:w-[356px]">
-            <div
-              className={`grid rounded-md border bg-muted/40 p-0.5 text-xs ${
-                template?.docType === "ba-survei" ? "grid-cols-3" : "grid-cols-2"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setSidebarTab("tokens")}
-                className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
-                  sidebarTab === "tokens"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Type className="h-3.5 w-3.5" />
-                {template?.docType === "ba-survei" ? "Token" : "Pemetaan Token"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarTab("structure")}
-                className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
-                  sidebarTab === "structure"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                {template?.docType === "ba-survei" ? "Struktur" : "Peta Struktur"}
-              </button>
-              {template?.docType === "ba-survei" && (
-                <button
-                  type="button"
-                  onClick={() => setSidebarTab("evidence")}
-                  className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
-                    sidebarTab === "evidence"
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
+            {(() => {
+              const hasEvidenceTab =
+                template?.docType === "ba-survei" ||
+                template?.docType === "bact" ||
+                template?.docType === "baut";
+              return (
+                <div
+                  className={`grid rounded-md border bg-muted/40 p-0.5 text-xs ${
+                    hasEvidenceTab ? "grid-cols-3" : "grid-cols-2"
                   }`}
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  Evidence
-                </button>
-              )}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarTab("tokens")}
+                    className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                      sidebarTab === "tokens"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Type className="h-3.5 w-3.5" />
+                    {hasEvidenceTab ? "Token" : "Pemetaan Token"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarTab("structure")}
+                    className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                      sidebarTab === "structure"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    {hasEvidenceTab ? "Struktur" : "Peta Struktur"}
+                  </button>
+                  {hasEvidenceTab && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarTab("evidence")}
+                      className={`inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                        sidebarTab === "evidence"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      Evidence
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             {sidebarTab === "evidence" && template?.docType === "ba-survei" ? (
               <div className="min-h-0 flex-1 overflow-y-auto pr-1">
@@ -2090,6 +2240,115 @@ export function TemplateCanvasEditorDialog({
                   onApplyRebuild={() => void handleApplySurveyEvidence()}
                   applying={applyingEvidence || savingMode !== null}
                 />
+              </div>
+            ) : sidebarTab === "evidence" &&
+              (template?.docType === "bact" || template?.docType === "baut") ? (
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-xs">
+                <div className="space-y-2 rounded-md border bg-muted/30 p-2.5">
+                  <p className="font-semibold text-foreground">
+                    Komponen Lampiran {DOC_LABELS[template.docType]}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Setiap halaman menampilkan header logo + tabel info proyek dan otomatis berlanjut ke halaman baru bila jumlah foto melebihi batas per halaman.
+                  </p>
+                </div>
+
+                <div className="space-y-2 rounded-md border p-2.5">
+                  <p className="font-semibold">Layout Grid Evidence per Halaman</p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={activeBactBautEvidence.gridPreset === "4x3" ? "default" : "outline"}
+                      onClick={() =>
+                        setBactBautEvidenceEdit({
+                          ...activeBactBautEvidence,
+                          gridPreset: "4x3",
+                        })
+                      }
+                      className="h-8 text-[11px]"
+                    >
+                      4×3 (Maks 12/hal)
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={activeBactBautEvidence.gridPreset === "3x3" ? "default" : "outline"}
+                      onClick={() =>
+                        setBactBautEvidenceEdit({
+                          ...activeBactBautEvidence,
+                          gridPreset: "3x3",
+                        })
+                      }
+                      className="h-8 text-[11px]"
+                    >
+                      3×3 (Maks 9/hal)
+                    </Button>
+                  </div>
+                </div>
+
+                {template.docType === "baut" && (
+                  <label className="flex cursor-pointer items-center gap-2 rounded-md border p-2.5 font-medium">
+                    <Checkbox
+                      checked={activeBactBautEvidence.includeBoqInBaut}
+                      onCheckedChange={(v) =>
+                        setBactBautEvidenceEdit({
+                          ...activeBactBautEvidence,
+                          includeBoqInBaut: v === true,
+                        })
+                      }
+                    />
+                    <span>Sertakan Bill of Quantity sebelum Evidence Uji Terima</span>
+                  </label>
+                )}
+
+                <div className="space-y-1.5 rounded-md border p-2.5">
+                  <p className="font-semibold">Urutan Halaman Lampiran:</p>
+                  <ol className="list-decimal space-y-0.5 pl-4 text-[11px] text-muted-foreground">
+                    {template.docType === "bact" ? (
+                      <>
+                        <li>Bill of Quantity</li>
+                        <li>Delivery Material</li>
+                        <li>Instalasi Tiang</li>
+                        <li>Galian</li>
+                        <li>Instalasi Kabel</li>
+                        <li>Instalasi ODC/ODP/FTM</li>
+                        <li>Evidence Pasca Pekerjaan</li>
+                        <li>Evidence Hasil Ukur OPM</li>
+                        <li>Form Hasil Ukur OPM + TTD</li>
+                        <li>Lampiran Management Core + TTD</li>
+                        <li>Evidence OTDR</li>
+                        <li>Evidence KML</li>
+                      </>
+                    ) : (
+                      <>
+                        {activeBactBautEvidence.includeBoqInBaut && <li>Bill of Quantity</li>}
+                        <li>Evidence Uji Terima</li>
+                        <li>Evidence Pasca Pekerjaan</li>
+                        <li>Evidence Hasil Ukur OPM</li>
+                        <li>Form Hasil Ukur OPM + TTD</li>
+                        <li>Lampiran Management Core + TTD</li>
+                        <li>Evidence OTDR</li>
+                        <li>Evidence KML</li>
+                      </>
+                    )}
+                  </ol>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={applyingEvidence || savingMode !== null}
+                  onClick={() => void handleApplyBactBautEvidence()}
+                  className="w-full"
+                >
+                  {applyingEvidence ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Perbarui Komponen Prototype di Canvas
+                </Button>
               </div>
             ) : sidebarTab === "tokens" ? (
               <>

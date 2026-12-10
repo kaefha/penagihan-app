@@ -1,11 +1,17 @@
 import fs from "fs/promises";
 import { NextResponse } from "next/server";
 import {
+  appendBactBautAppendicesToDocxBuffer,
   appendSurveyAppendicesToDocxBuffer,
   buildBaTokenMapForLop,
 } from "@/lib/ba-docx-generator";
+import {
+  hasBactBautPrototypeInDocxBuffer,
+  injectOrUpdateBactBautPrototypeInDocxBuffer,
+} from "@/lib/bact-baut-evidence-template";
 import { convertDocxBufferToPdf } from "@/lib/docx-to-pdf";
 import { readDb } from "@/lib/local-db";
+import { replaceTelkomAksesLogoInDocxBuffer } from "@/lib/logo-mai";
 import { readLopDetail } from "@/lib/lop-detail-db";
 import {
   readTemplatesDb,
@@ -37,14 +43,23 @@ export async function GET(request: Request) {
   }
 
   try {
-    let buf: Buffer = await fs.readFile(filePath);
+    let buf: Buffer = await replaceTelkomAksesLogoInDocxBuffer(await fs.readFile(filePath));
     let downloadName = target.originalName.replace(/"/g, "");
+    const sp = lopId ? (await readDb()).suratPesanans : null;
+    void sp;
 
     if (lopId) {
       const appDb = await readDb();
       const lop = appDb.lops.find((l) => l.id === lopId);
       if (lop) {
         const detail = await readLopDetail(lop.id);
+        const spItem = appDb.suratPesanans.find((s) => s.id === lop.suratPesananId) ?? null;
+        const kontrakItem =
+          (spItem?.kontrakId
+            ? appDb.kontraks.find((k) => k.id === spItem.kontrakId)
+            : undefined) ??
+          appDb.kontraks.find((k) => k.id === lop.kontrakId) ??
+          null;
         const tokenMap = buildBaTokenMapForLop({
           docType: target.docType,
           db: appDb,
@@ -62,6 +77,19 @@ export async function GET(request: Request) {
             includeEvidence: target.manifest?.includeEvidence ?? true,
             surveyEvidence: target.manifest?.surveyEvidence,
           });
+        } else if (target.docType === "bact" || target.docType === "baut") {
+          buf = await appendBactBautAppendicesToDocxBuffer({
+            baseDocxBuf: buf,
+            docType: target.docType,
+            lopId: lop.id,
+            detail,
+            includeEvidence: target.manifest?.includeEvidence ?? true,
+            lop,
+            sp: spItem,
+            kontrak: kontrakItem,
+            tokenMap,
+            bactBautEvidence: target.manifest?.bactBautEvidence,
+          });
         }
         const safeLop = lop.name
           .replace(/[^a-zA-Z0-9._-]+/g, "_")
@@ -69,6 +97,15 @@ export async function GET(request: Request) {
           .slice(0, 40);
         downloadName = `${safeLop}_${downloadName}`;
       }
+    } else if (
+      (target.docType === "bact" || target.docType === "baut") &&
+      !(await hasBactBautPrototypeInDocxBuffer(buf))
+    ) {
+      buf = await injectOrUpdateBactBautPrototypeInDocxBuffer(
+        buf,
+        target.docType,
+        target.manifest?.bactBautEvidence
+      );
     }
 
     if (format === "pdf") {

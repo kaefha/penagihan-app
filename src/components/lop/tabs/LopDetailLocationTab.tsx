@@ -91,7 +91,7 @@ export function LopDetailLocationTab({
       ? `${stoObj.code} (${stoObj.name})`
       : stoObj.code
     : lop.sto || "-";
-  const resolvedPelaksana = pelaksanaObj?.name || lop.pelaksana || "PT. TELKOM AKSES";
+  const resolvedPelaksana = pelaksanaObj?.name || lop.pelaksana || "PT Mitra Akses Insani";
   const resolvedMandor = mandor?.name || lop.subcon || "-";
   const personelMap = useMemo(
     () => new Map(personels.map((p) => [p.id, p])),

@@ -3,7 +3,13 @@ import path from "path";
 import { NextResponse } from "next/server";
 import { buildBaTokenMapForLop } from "@/lib/ba-docx-generator";
 import { readDb } from "@/lib/local-db";
+import { replaceTelkomAksesLogoInDocxBuffer } from "@/lib/logo-mai";
 import { readLopDetail } from "@/lib/lop-detail-db";
+import {
+  hasBactBautPrototypeInDocxBuffer,
+  injectOrUpdateBactBautPrototypeInDocxBuffer,
+  normalizeBactBautEvidenceSettings,
+} from "@/lib/bact-baut-evidence-template";
 import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
 import { injectOrUpdateSurveyPrototypeInDocxBuffer } from "@/lib/survey-evidence-template";
 import {
@@ -20,6 +26,7 @@ import {
   writeTemplatesDb,
 } from "@/lib/template-db";
 import type {
+  BactBautEvidenceSettings,
   CanvasDocumentPatchPayload,
   CanvasParagraphPatch,
   DocTemplateVersion,
@@ -50,7 +57,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    const buf = await fs.readFile(filePath);
+    let buf = await replaceTelkomAksesLogoInDocxBuffer(await fs.readFile(filePath));
+    if (
+      (target.docType === "bact" || target.docType === "baut") &&
+      !(await hasBactBautPrototypeInDocxBuffer(buf))
+    ) {
+      buf = await injectOrUpdateBactBautPrototypeInDocxBuffer(
+        buf,
+        target.docType,
+        target.manifest?.bactBautEvidence
+      );
+    }
     const model = await parseDocxToCanvasModel(buf);
     let tokenValues: Record<string, string> | null = null;
 
@@ -91,6 +108,8 @@ export async function PUT(request: Request) {
       edits?: CanvasDocumentPatchPayload;
       surveyEvidence?: Partial<SurveyEvidenceSettings>;
       rebuildSurveyPrototype?: boolean;
+      bactBautEvidence?: Partial<BactBautEvidenceSettings>;
+      rebuildBactBautPrototype?: boolean;
     };
 
     const id = String(body.id ?? "").trim();
@@ -115,7 +134,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Path template tidak valid." }, { status: 400 });
     }
 
-    const srcBuf = await fs.readFile(srcPath);
+    const srcBuf = await replaceTelkomAksesLogoInDocxBuffer(await fs.readFile(srcPath));
     let nextBuf = await applyCanvasEditsToDocxBuffer(srcBuf, payload);
 
     let nextManifest: TemplateManifestConfig = {
@@ -136,6 +155,25 @@ export async function PUT(request: Request) {
         nextBuf = await injectOrUpdateSurveyPrototypeInDocxBuffer(
           nextBuf,
           nextManifest.surveyEvidence
+        );
+      }
+    }
+
+    if (target.docType === "bact" || target.docType === "baut") {
+      if (body.bactBautEvidence) {
+        nextManifest = {
+          ...nextManifest,
+          bactBautEvidence: normalizeBactBautEvidenceSettings({
+            ...(nextManifest.bactBautEvidence ?? {}),
+            ...body.bactBautEvidence,
+          }),
+        };
+      }
+      if (body.rebuildBactBautPrototype) {
+        nextBuf = await injectOrUpdateBactBautPrototypeInDocxBuffer(
+          nextBuf,
+          target.docType,
+          nextManifest.bactBautEvidence
         );
       }
     }

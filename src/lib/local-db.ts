@@ -15,7 +15,7 @@ const DEFAULT_DISTRICTS: MasterDistrict[] = [
 ];
 
 const DEFAULT_PELAKSANAS: MasterPelaksana[] = [
-  { id: "plk-1", name: "PT. TELKOM AKSES", keterangan: "Pelaksana Utama" },
+  { id: "plk-1", name: "PT Mitra Akses Insani", keterangan: "Pelaksana Utama" },
 ];
 
 const DEFAULT_DB: AppDatabase = {
@@ -27,7 +27,7 @@ const DEFAULT_DB: AppDatabase = {
       region: "",
       districtId: "dist-1",
       pelaksanaId: "plk-1",
-      pelaksana: "PT. TELKOM AKSES",
+      pelaksana: "PT Mitra Akses Insani",
     },
     {
       id: "lop-2",
@@ -36,7 +36,7 @@ const DEFAULT_DB: AppDatabase = {
       region: "",
       districtId: "dist-1",
       pelaksanaId: "plk-1",
-      pelaksana: "PT. TELKOM AKSES",
+      pelaksana: "PT Mitra Akses Insani",
     },
   ],
   districts: DEFAULT_DISTRICTS,
@@ -186,7 +186,7 @@ export async function readDb(): Promise<AppDatabase> {
           pelaksanas.find(
             (p) =>
               p.name.toLowerCase() ===
-              String(l.pelaksana || "PT. TELKOM AKSES").trim().toLowerCase()
+              String(l.pelaksana || "PT Mitra Akses Insani").trim().toLowerCase()
           );
         const matchedMandor =
           (l.mandorId ? mandors.find((m) => m.id === l.mandorId) : undefined) ??

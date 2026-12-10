@@ -49,7 +49,7 @@ export function buildTifHeaderDefaults(
     },
     { id: "row-district", label: "District", value: lop.area || "-" },
     { id: "row-lokasi", label: "Lokasi / LOP", value: lop.name || "-" },
-    { id: "row-pelaksana", label: "Pelaksana", value: lop.pelaksana || "PT. TELKOM AKSES" },
+    { id: "row-pelaksana", label: "Pelaksana", value: lop.pelaksana || "PT Mitra Akses Insani" },
   ];
 }
 
@@ -185,7 +185,7 @@ function HeaderInlineTable({
                 variant="outline"
                 onClick={() => onChange({ ...header, customRows: tifRows })}
               >
-                Reset ke TIF
+                Sinkronkan Master
               </Button>
             )}
             <Button type="button" size="xs" variant="outline" onClick={handleAddRow}>

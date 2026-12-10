@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { ChevronRight, FileStack, LogOut } from "lucide-react";
+import { ChevronRight, LogOut } from "lucide-react";
 import { isNavHrefActive, NAV_GROUPS, type NavItem } from "@/config/navigation";
 import {
   Collapsible,
@@ -89,8 +89,13 @@ export function AppSidebar() {
     <Sidebar collapsible="offcanvas">
       <SidebarHeader className="h-[64px] justify-center border-b px-4">
         <Link href="/" className="flex items-center gap-3 font-semibold tracking-tight">
-          <div className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-            <FileStack className="h-[18px] w-[18px]" />
+          <div className="flex h-[36px] w-[36px] shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white p-0.5 shadow-xs">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo-mai.png"
+              alt="Logo MAI"
+              className="h-full w-full object-contain"
+            />
           </div>
           <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
             <span className="truncate text-[16px] font-semibold leading-tight tracking-tight">

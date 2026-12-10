@@ -79,7 +79,7 @@ export function LopOpmTab({
     setConfig({
       ...opmConfig,
       odpAwal: opmConfig.odpAwal || `ODP-${lop.sto || "STO"}/001`,
-      pelaksana: opmConfig.pelaksana || lop.pelaksana || "PT. TELKOM AKSES",
+      pelaksana: opmConfig.pelaksana || lop.pelaksana || "PT Mitra Akses Insani",
       judulKop: opmConfig.judulKop || `EVIDENCE OPM — ${lop.name}`,
     });
     setGroups(opmGroups);

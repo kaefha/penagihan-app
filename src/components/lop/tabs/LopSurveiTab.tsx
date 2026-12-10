@@ -138,23 +138,39 @@ export function LopSurveiTab({
       key: "kml",
       title: "Evidence KML/Jalur FO",
       description:
-        "Peta/screenshot jalur FO maupun file .kml/.kmz hasil survei (tersinkronisasi dengan tab KML).",
+        "Peta/screenshot jalur KML Plan & Survei (atas-bawah, lebar 18 cm) maupun file .kml/.kmz.",
       countLabel:
-        detail.kmlFiles.length > 0 ? `${detail.kmlFiles.length} file` : "Kosong",
-      filled: detail.kmlFiles.length > 0,
+        (detail.kmlPlanFiles?.length ?? 0) + detail.kmlFiles.length > 0
+          ? `${(detail.kmlPlanFiles?.length ?? 0) + detail.kmlFiles.length} file`
+          : "Kosong",
+      filled: (detail.kmlPlanFiles?.length ?? 0) + detail.kmlFiles.length > 0,
       renderContent: () => (
-        <LopAssetGallery
-          lopId={lopId}
-          bucket="kml"
-          title="Evidence KML / Jalur FO"
-          description="Unggah foto/screenshot peta jalur FO atau berkas .kml/.kmz hasil survei."
-          emptyText='Belum ada file KML/Jalur FO. Klik "Unggah File".'
-          accept="image/*,.pdf,.kml,.kmz"
-          assets={detail.kmlFiles}
-          onAssetsChange={(assets: LopUploadedAsset[]) =>
-            onSaveDetailPatch({ kmlFiles: assets })
-          }
-        />
+        <div className="space-y-4">
+          <LopAssetGallery
+            lopId={lopId}
+            bucket="kml-plan"
+            title="KML Plan (Bagian Atas)"
+            description="Unggah foto/screenshot jalur KML Plan — ditampilkan di bagian atas lampiran KML BA Survei dengan lebar 18 cm."
+            emptyText='Belum ada foto KML Plan. Klik "Unggah File".'
+            accept="image/*,.pdf,.kml,.kmz"
+            assets={detail.kmlPlanFiles ?? []}
+            onAssetsChange={(assets: LopUploadedAsset[]) =>
+              onSaveDetailPatch({ kmlPlanFiles: assets })
+            }
+          />
+          <LopAssetGallery
+            lopId={lopId}
+            bucket="kml"
+            title="KML Survei (Bagian Bawah)"
+            description="Unggah foto/screenshot jalur KML hasil Survei atau berkas .kml/.kmz — ditampilkan di bawah KML Plan dengan lebar 18 cm."
+            emptyText='Belum ada foto KML Survei. Klik "Unggah File".'
+            accept="image/*,.pdf,.kml,.kmz"
+            assets={detail.kmlFiles}
+            onAssetsChange={(assets: LopUploadedAsset[]) =>
+              onSaveDetailPatch({ kmlFiles: assets })
+            }
+          />
+        </div>
       ),
     },
   ];

@@ -1,4 +1,6 @@
 import type {
+  BactBautEvidenceSettings,
+  BactBautGridPreset,
   SurveyEvidenceSectionConfig,
   SurveyEvidenceSectionKey,
   SurveyEvidenceSettings,
@@ -131,6 +133,24 @@ export function buildEqualGridColWidths(totalDxa: number, cols: 1 | 2 | 3): numb
   return Array.from({ length: cols }, (_, i) => (i === 0 ? base + rem : base));
 }
 
+/**
+ * Hitung indentasi kiri/kanan (dxa) untuk caption di bawah foto agar lebar teks
+ * mengikuti lebar foto dan tidak meluber melebihi bingkai foto.
+ */
+export function computeCaptionIndentDxa(
+  containerDxa: number,
+  photoEmuW: number,
+  align: "left" | "center" | "right" = "center"
+): { leftDxa: number; rightDxa: number } {
+  const photoDxa = Math.round(photoEmuW / 635);
+  const diff = Math.max(0, containerDxa - photoDxa);
+  if (diff <= 0) return { leftDxa: 0, rightDxa: 0 };
+  if (align === "left") return { leftDxa: 0, rightDxa: diff };
+  if (align === "right") return { leftDxa: diff, rightDxa: 0 };
+  const leftDxa = Math.round(diff / 2);
+  return { leftDxa, rightDxa: diff - leftDxa };
+}
+
 export function computeSurveyPhotoTargetDimensionsEmu(opts: {
   photoWidthIn: number;
   photoMaxHeightIn: number;
@@ -168,4 +188,42 @@ export function resolveSurveyEvidenceForDocType(
 ): SurveyEvidenceSettings | undefined {
   if (docType !== "ba-survei") return undefined;
   return normalizeSurveyEvidenceSettings(raw);
+}
+
+export function normalizeBactBautEvidenceSettings(
+  raw?: Partial<BactBautEvidenceSettings> | null
+): BactBautEvidenceSettings {
+  const gridPreset: BactBautGridPreset = raw?.gridPreset === "3x3" ? "3x3" : "4x3";
+  return {
+    enabled: raw?.enabled !== undefined ? Boolean(raw.enabled) : true,
+    gridPreset,
+    includeBoqInBaut:
+      raw?.includeBoqInBaut !== undefined ? Boolean(raw.includeBoqInBaut) : true,
+    fontFamily: String(raw?.fontFamily ?? "Arial Narrow").trim() || "Arial Narrow",
+  };
+}
+
+export function getBactBautGridMetrics(preset: BactBautGridPreset): {
+  cols: 3;
+  rows: 3 | 4;
+  perPage: 9 | 12;
+  photoWidthIn: number;
+  photoMaxHeightIn: number;
+} {
+  if (preset === "3x3") {
+    return {
+      cols: 3,
+      rows: 3,
+      perPage: 9,
+      photoWidthIn: 1.92,
+      photoMaxHeightIn: 1.5,
+    };
+  }
+  return {
+    cols: 3,
+    rows: 4,
+    perPage: 12,
+    photoWidthIn: 1.62,
+    photoMaxHeightIn: 1.18,
+  };
 }

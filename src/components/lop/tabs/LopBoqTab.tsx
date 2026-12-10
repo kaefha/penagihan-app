@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Loader2, Plus, Save, Search, Trash2, Upload } from "lucide-react";
+import { Download, Loader2, Plus, RefreshCw, Save, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import type {
   LopBoqRow,
@@ -165,6 +165,54 @@ export function LopBoqTab({
     }
   }
 
+  function handleSyncMasterPrices() {
+    if (draftRows.length === 0) return;
+    const byId = new Map<string, MasterDesignator>();
+    const byCode = new Map<string, MasterDesignator>();
+    for (const d of khsResolution.effectiveDesignators) {
+      byId.set(d.id, d);
+      const key = d.code.trim().toLowerCase();
+      if (!byCode.has(key)) byCode.set(key, d);
+    }
+    let updatedCount = 0;
+    const nextRows = draftRows.map((row) => {
+      const matched =
+        (row.designatorId ? byId.get(row.designatorId) : undefined) ??
+        byCode.get(row.code.trim().toLowerCase());
+      if (!matched) return row;
+      const prices = resolveDesignatorPrices(matched);
+      if (
+        row.designatorId === matched.id &&
+        row.code === matched.code &&
+        row.uraian === matched.jenis &&
+        row.satuan === matched.satuan &&
+        row.hargaMaterial === prices.hargaMaterial &&
+        row.hargaJasa === prices.hargaJasa
+      ) {
+        return row;
+      }
+      updatedCount += 1;
+      return {
+        ...row,
+        designatorId: matched.id,
+        code: matched.code,
+        uraian: matched.jenis,
+        satuan: matched.satuan,
+        hargaMaterial: prices.hargaMaterial,
+        hargaJasa: prices.hargaJasa,
+      };
+    });
+    if (updatedCount === 0) {
+      toast.info("Semua baris BOQ sudah sesuai dengan Master Designator.");
+      return;
+    }
+    setDraftRows(nextRows);
+    setDirty(true);
+    toast.success(
+      `${updatedCount} baris BOQ disinkronkan dengan harga Master Designator. Klik Simpan Perubahan untuk menyimpan.`
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="space-y-3">
@@ -202,6 +250,18 @@ export function LopBoqTab({
                 className="hidden"
                 onChange={(e) => void handleImportFile(e.target.files?.[0] ?? null)}
               />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSyncMasterPrices}
+                disabled={draftRows.length === 0}
+                title="Perbarui uraian & harga material/jasa dari Master Designator KHS"
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                Sinkronkan Harga
+              </Button>
+
               <Button
                 type="button"
                 variant="outline"
@@ -298,7 +358,55 @@ export function LopBoqTab({
             <div className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-md">
               {matchingDesignators.map((d) => {
                 const prices = resolveDesignatorPrices(d);
-                return (
+                function handleSyncMasterPrices() {
+    if (draftRows.length === 0) return;
+    const byId = new Map<string, MasterDesignator>();
+    const byCode = new Map<string, MasterDesignator>();
+    for (const d of khsResolution.effectiveDesignators) {
+      byId.set(d.id, d);
+      const key = d.code.trim().toLowerCase();
+      if (!byCode.has(key)) byCode.set(key, d);
+    }
+    let updatedCount = 0;
+    const nextRows = draftRows.map((row) => {
+      const matched =
+        (row.designatorId ? byId.get(row.designatorId) : undefined) ??
+        byCode.get(row.code.trim().toLowerCase());
+      if (!matched) return row;
+      const prices = resolveDesignatorPrices(matched);
+      if (
+        row.designatorId === matched.id &&
+        row.code === matched.code &&
+        row.uraian === matched.jenis &&
+        row.satuan === matched.satuan &&
+        row.hargaMaterial === prices.hargaMaterial &&
+        row.hargaJasa === prices.hargaJasa
+      ) {
+        return row;
+      }
+      updatedCount += 1;
+      return {
+        ...row,
+        designatorId: matched.id,
+        code: matched.code,
+        uraian: matched.jenis,
+        satuan: matched.satuan,
+        hargaMaterial: prices.hargaMaterial,
+        hargaJasa: prices.hargaJasa,
+      };
+    });
+    if (updatedCount === 0) {
+      toast.info("Semua baris BOQ sudah sesuai dengan Master Designator.");
+      return;
+    }
+    setDraftRows(nextRows);
+    setDirty(true);
+    toast.success(
+      `${updatedCount} baris BOQ disinkronkan dengan harga Master Designator. Klik Simpan Perubahan untuk menyimpan.`
+    );
+  }
+
+  return (
                   <button
                     key={d.id}
                     type="button"
@@ -362,7 +470,55 @@ export function LopBoqTab({
                       const tambah = aktual > drm ? aktual - drm : 0;
                       const kurang = drm > aktual ? drm - aktual : 0;
 
-                      return (
+                      function handleSyncMasterPrices() {
+    if (draftRows.length === 0) return;
+    const byId = new Map<string, MasterDesignator>();
+    const byCode = new Map<string, MasterDesignator>();
+    for (const d of khsResolution.effectiveDesignators) {
+      byId.set(d.id, d);
+      const key = d.code.trim().toLowerCase();
+      if (!byCode.has(key)) byCode.set(key, d);
+    }
+    let updatedCount = 0;
+    const nextRows = draftRows.map((row) => {
+      const matched =
+        (row.designatorId ? byId.get(row.designatorId) : undefined) ??
+        byCode.get(row.code.trim().toLowerCase());
+      if (!matched) return row;
+      const prices = resolveDesignatorPrices(matched);
+      if (
+        row.designatorId === matched.id &&
+        row.code === matched.code &&
+        row.uraian === matched.jenis &&
+        row.satuan === matched.satuan &&
+        row.hargaMaterial === prices.hargaMaterial &&
+        row.hargaJasa === prices.hargaJasa
+      ) {
+        return row;
+      }
+      updatedCount += 1;
+      return {
+        ...row,
+        designatorId: matched.id,
+        code: matched.code,
+        uraian: matched.jenis,
+        satuan: matched.satuan,
+        hargaMaterial: prices.hargaMaterial,
+        hargaJasa: prices.hargaJasa,
+      };
+    });
+    if (updatedCount === 0) {
+      toast.info("Semua baris BOQ sudah sesuai dengan Master Designator.");
+      return;
+    }
+    setDraftRows(nextRows);
+    setDirty(true);
+    toast.success(
+      `${updatedCount} baris BOQ disinkronkan dengan harga Master Designator. Klik Simpan Perubahan untuk menyimpan.`
+    );
+  }
+
+  return (
                         <tr key={row.id} className="hover:bg-muted/20">
                           <td className="px-3 py-2 text-center text-muted-foreground tabular-nums">
                             {(boqPage.page - 1) * boqPage.pageSize + index + 1}

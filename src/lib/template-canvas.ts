@@ -517,7 +517,7 @@ function extractParagraphRunsAndDrawings(
       } else if (pm[0].startsWith("<w:br") && !/w:type="page"/.test(pm[0])) {
         runText += "\n";
       } else if (pm[0].startsWith("<w:tab")) {
-        runText += "    ";
+        runText += "\t";
       }
     }
 
@@ -659,6 +659,7 @@ function parseParagraphItem(
     nonEmptyRuns.length > 0 ? nonEmptyRuns.every((r) => r.underline) : baseUnderline;
 
   const hasPageBreak = /<w:pageBreakBefore\/>|<w:br\s+w:type="page"/.test(pXml);
+  const hasSectBreak = /<w:sectPr\b/.test(pPrXml);
   const hasDrawingOrPict = /<w:drawing|<w:pict/.test(pXml);
 
   return {
@@ -681,6 +682,7 @@ function parseParagraphItem(
     imageItems,
     hasHorizontalRule,
     hasPageBreak,
+    hasSectBreak,
     editable: !hasDrawingOrPict,
   };
 }
@@ -991,10 +993,16 @@ export async function parseDocxToCanvasModel(docxBuf: Buffer): Promise<CanvasDoc
       rows.push({ minHeightPx, cells });
     }
 
+    const tblJcM = tblXml.match(/<w:tblPr>[\s\S]*?<w:jc\s+w:val="([^"]+)"/);
+    const rawTblJc = tblJcM?.[1];
+    const tableAlign: "left" | "center" | "right" =
+      rawTblJc === "center" ? "center" : rawTblJc === "right" ? "right" : "left";
+
     blocks.push({
       kind: "table",
       colWidths,
       totalWidthPx,
+      tableAlign,
       borders,
       hasBorders,
       rows,
@@ -1150,24 +1158,33 @@ function buildUpdatedParagraphXml(
     }
   }
 
+  const hadExplicitPageBreak = /<w:br\s+w:type="page"[^>]*\/>/.test(originalPXml);
+  const pageBreakLead = hadExplicitPageBreak ? '<w:r><w:br w:type="page"/></w:r>' : "";
   const normalizedText = String(patch.text ?? "").replace(/\r\n/g, "\n");
   if (!normalizedText) {
-    return `${openP}${nextPPr}</w:p>`;
+    return `${openP}${nextPPr}${pageBreakLead}</w:p>`;
   }
 
   const lines = normalizedText.split("\n");
   const runsXml = lines
     .map((line, idx) => {
-      const escaped = escapeXmlText(line);
-      const preserve =
-        escaped !== escaped.trim() || escaped === "" ? ' xml:space="preserve"' : "";
-      const textRun = `<w:r>${runPrXml}<w:t${preserve}>${escaped}</w:t></w:r>`;
-      if (idx === lines.length - 1) return textRun;
-      return `${textRun}<w:r>${runPrXml}<w:br/></w:r>`;
+      const tabParts = line.split("\t");
+      const lineRuns = tabParts
+        .map((part, pIdx) => {
+          const escaped = escapeXmlText(part);
+          const preserve =
+            escaped !== escaped.trim() || escaped === "" ? ' xml:space="preserve"' : "";
+          const tXml = part.length > 0 || pIdx === 0 ? `<w:t${preserve}>${escaped}</w:t>` : "";
+          const tabXml = pIdx < tabParts.length - 1 ? "<w:tab/>" : "";
+          return `<w:r>${runPrXml}${tXml}${tabXml}</w:r>`;
+        })
+        .join("");
+      if (idx === lines.length - 1) return lineRuns;
+      return `${lineRuns}<w:r>${runPrXml}<w:br/></w:r>`;
     })
     .join("");
 
-  return `${openP}${nextPPr}${runsXml}</w:p>`;
+  return `${openP}${nextPPr}${pageBreakLead}${runsXml}</w:p>`;
 }
 
 function patchSingleDrawingXml(dXml: string, patch: CanvasImagePatch): string {

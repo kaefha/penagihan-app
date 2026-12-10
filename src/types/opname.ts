@@ -270,6 +270,7 @@ export interface LopProjectDetail {
   surveiLingkunganFiles: LopUploadedAsset[];
   otdrFiles: LopUploadedAsset[];
   kmlFiles: LopUploadedAsset[];
+  kmlPlanFiles?: LopUploadedAsset[];
   mancoreFiles: LopUploadedAsset[];
   boqRows: LopBoqRow[];
   boqAttachments: LopUploadedAsset[];
@@ -315,6 +316,15 @@ export interface SurveyEvidenceSettings {
   sections: Record<SurveyEvidenceSectionKey, SurveyEvidenceSectionConfig>;
 }
 
+export type BactBautGridPreset = "3x3" | "4x3";
+
+export interface BactBautEvidenceSettings {
+  enabled: boolean;
+  gridPreset: BactBautGridPreset;
+  includeBoqInBaut: boolean;
+  fontFamily: string;
+}
+
 export interface TemplateManifestConfig {
   includeKop: boolean;
   includeBoq: boolean;
@@ -322,6 +332,7 @@ export interface TemplateManifestConfig {
   includeEvidence: boolean;
   notes?: string;
   surveyEvidence?: SurveyEvidenceSettings;
+  bactBautEvidence?: BactBautEvidenceSettings;
 }
 
 export interface DocTemplateVersion {
@@ -419,6 +430,7 @@ export interface CanvasParagraphItem {
   imageItems: CanvasImageItem[];
   hasHorizontalRule: boolean;
   hasPageBreak: boolean;
+  hasSectBreak?: boolean;
   editable: boolean;
 }
 
@@ -449,6 +461,7 @@ export type CanvasBlock =
       kind: "table";
       colWidths: number[];
       totalWidthPx: number;
+      tableAlign?: "left" | "center" | "right";
       borders: CanvasTableBorders;
       hasBorders: boolean;
       rows: CanvasTableRow[];

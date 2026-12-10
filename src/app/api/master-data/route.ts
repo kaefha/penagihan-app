@@ -1,5 +1,13 @@
+import fs from "fs/promises";
+import path from "path";
 import { NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/local-db";
+import {
+  LOP_UPLOAD_ROOT,
+  sanitizePathSegment,
+  syncDesignatorToSavedLopDetails,
+  syncLopMasterToSavedDetail,
+} from "@/lib/lop-detail-db";
 import type {
   AppDatabase,
   LopDocReadiness,
@@ -549,8 +557,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, settings: db.settings });
     }
 
-    const id = `${body.entity}-${Date.now()}`;
+    let id = `${body.entity}-${Date.now()}`;
     if (body.entity === "lops") {
+      const rawCustomId = String(item.id || "").trim();
+      if (rawCustomId) {
+        const cleanId = rawCustomId.replace(/\s+/g, "-");
+        if (!/^[a-zA-Z0-9._-]+$/.test(cleanId)) {
+          return NextResponse.json(
+            { error: "ID LOP hanya boleh berisi huruf, angka, titik, strip (-), atau underscore (_)." },
+            { status: 400 }
+          );
+        }
+        if (db.lops.some((l) => l.id.toLowerCase() === cleanId.toLowerCase())) {
+          return NextResponse.json(
+            { error: `ID LOP "${cleanId}" sudah digunakan.` },
+            { status: 400 }
+          );
+        }
+        id = cleanId;
+      }
       const created = buildLopRecord(id, item, undefined, db);
       if (!created.name) {
         return NextResponse.json({ error: "Nama LOP wajib diisi." }, { status: 400 });
@@ -784,11 +809,51 @@ export async function PUT(request: Request) {
     if (body.entity === "lops") {
       const idx = db.lops.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
-      const updated = buildLopRecord(body.item.id, body.item, db.lops[idx], db);
+      const oldId = db.lops[idx].id;
+      const rawNextId = String(body.item.nextId ?? oldId).trim().replace(/\s+/g, "-");
+      if (!rawNextId || !/^[a-zA-Z0-9._-]+$/.test(rawNextId)) {
+        return NextResponse.json(
+          { error: "ID LOP hanya boleh berisi huruf, angka, titik, strip (-), atau underscore (_)." },
+          { status: 400 }
+        );
+      }
+      if (
+        rawNextId !== oldId &&
+        db.lops.some((x) => x.id.toLowerCase() === rawNextId.toLowerCase())
+      ) {
+        return NextResponse.json(
+          { error: `ID LOP "${rawNextId}" sudah digunakan.` },
+          { status: 400 }
+        );
+      }
+      const updated = buildLopRecord(rawNextId, body.item, db.lops[idx], db);
       if (!updated.name) {
         return NextResponse.json({ error: "Nama LOP wajib diisi." }, { status: 400 });
       }
       db.lops[idx] = updated;
+      if (rawNextId !== oldId) {
+        db.progressEntries = db.progressEntries.map((p) =>
+          p.lopId === oldId ? { ...p, lopId: rawNextId } : p
+        );
+        db.kasbonEntries = db.kasbonEntries.map((k) =>
+          k.lopId === oldId ? { ...k, lopId: rawNextId } : k
+        );
+        db.hdpeUsages = db.hdpeUsages.map((h) =>
+          h.lopId === oldId ? { ...h, lopId: rawNextId } : h
+        );
+        const safeOld = sanitizePathSegment(oldId);
+        const safeNew = sanitizePathSegment(rawNextId);
+        if (safeOld && safeNew && safeOld !== safeNew) {
+          const detailDir = path.join(process.cwd(), "data", "lop-details");
+          await fs
+            .rename(path.join(detailDir, `${safeOld}.json`), path.join(detailDir, `${safeNew}.json`))
+            .catch(() => undefined);
+          await fs
+            .rename(path.join(LOP_UPLOAD_ROOT, safeOld), path.join(LOP_UPLOAD_ROOT, safeNew))
+            .catch(() => undefined);
+        }
+        body.item.id = rawNextId;
+      }
     } else if (body.entity === "districts") {
       const idx = db.districts.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
@@ -1017,6 +1082,25 @@ export async function PUT(request: Request) {
     }
 
     await writeDb(db);
+
+    if (body.entity === "designators") {
+      const updatedDes = db.designators.find((d) => d.id === body.item.id);
+      if (updatedDes) {
+        await syncDesignatorToSavedLopDetails(updatedDes, db);
+      }
+    } else if (body.entity === "lops") {
+      const updatedLop = db.lops.find((l) => l.id === body.item.id);
+      if (updatedLop) {
+        await syncLopMasterToSavedDetail(updatedLop);
+      }
+    } else if (body.entity === "pelaksanas") {
+      for (const lop of db.lops) {
+        if (lop.pelaksanaId === body.item.id) {
+          await syncLopMasterToSavedDetail(lop);
+        }
+      }
+    }
+
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(

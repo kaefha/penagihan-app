@@ -56,7 +56,7 @@ const META: Record<RegionalMasterSection, { title: string; description: string }
   pelaksana: {
     title: "Master Data Pelaksana",
     description:
-      "Kelola daftar perusahaan pelaksana proyek (mis. PT. TELKOM AKSES) untuk ditetapkan ke LOP.",
+      "Kelola daftar perusahaan pelaksana proyek (mis. PT Mitra Akses Insani) untuk ditetapkan ke LOP.",
   },
 };
 
@@ -722,7 +722,7 @@ export function RegionalMasterManager({ section }: { section: RegionalMasterSect
                 <div className="space-y-1.5">
                   <Label className="text-xs">Nama Pelaksana</Label>
                   <Input
-                    placeholder="Contoh: PT. TELKOM AKSES"
+                    placeholder="Contoh: PT Mitra Akses Insani"
                     value={plkName}
                     onChange={(e) => setPlkName(e.target.value)}
                     required

@@ -9,6 +9,9 @@ import type { SurveyEvidenceSectionKey, SurveyEvidenceSettings } from "@/types/o
 
 export const SURVEY_PROTO_BOOKMARK_NAME = "EFHA_SURVEY_EVIDENCE_PROTO";
 const SURVEY_PROTO_BOOKMARK_ID = "98001";
+export const SURVEY_BOQ_P1_BOOKMARK_NAME = "EFHA_SURVEY_BOQ_P1_PROTO";
+const SURVEY_BOQ_P1_BOOKMARK_ID = "98002";
+export const SURVEY_KML_WIDTH_EMU = 6480000; // 18 cm exact
 
 function escapeXml(raw: string): string {
   return String(raw ?? "")
@@ -53,7 +56,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, typeBuf, data, crcBuf]);
 }
 
-function encodeRgbaToPng(width: number, height: number, rgba: Uint8Array): Buffer {
+export function encodeRgbaToPng(width: number, height: number, rgba: Uint8Array): Buffer {
   const stride = width * 4 + 1;
   const raw = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y += 1) {
@@ -132,7 +135,7 @@ const FONT_5X7: Record<string, string[]> = {
 
 type Rgb = [number, number, number];
 
-function createCanvas(w: number, h: number, bg: Rgb) {
+export function createProtoCanvas(w: number, h: number, bg: Rgb) {
   const data = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i += 1) {
     data[i * 4] = bg[0];
@@ -280,7 +283,7 @@ export function generatePrototypePhotoPng(opts: {
   };
 
   const p = palettes[opts.sectionKey];
-  const cv = createCanvas(W, H, [248, 250, 252]);
+  const cv = createProtoCanvas(W, H, [248, 250, 252]);
 
   // Latar lembut & bingkai teknis dashed
   cv.fillRect(16, 16, W - 32, H - 32, p.soft);
@@ -368,6 +371,36 @@ export function generatePrototypePhotoPng(opts: {
   return encodeRgbaToPng(W, H, cv.data);
 }
 
+export function generateKmlPrototypeBannerPng(label: "KML PLAN" | "KML SURVEI"): Buffer {
+  const W = 900;
+  const H = 420;
+  const isPlan = label === "KML PLAN";
+  const accent: Rgb = isPlan ? [14, 116, 144] : [21, 128, 61];
+  const bg: Rgb = isPlan ? [240, 249, 255] : [240, 253, 244];
+  const cv = createProtoCanvas(W, H, bg);
+
+  cv.strokeRect(2, 2, W - 4, H - 4, 3, accent);
+  for (let gx = 90; gx < W; gx += 90) {
+    cv.fillRect(gx, 2, 1, H - 4, [219, 234, 254]);
+  }
+  for (let gy = 70; gy < H; gy += 70) {
+    cv.fillRect(2, gy, W - 4, 1, [219, 234, 254]);
+  }
+
+  cv.fillRect(0, 0, W, 48, accent);
+  cv.drawTextCentered(`${label} (SIMULASI PROTOTYPE)`, 14, 3, [255, 255, 255]);
+  cv.drawTextCentered("PETA JALUR / RUTE KABEL FIBER OPTIK", 185, 3, [30, 41, 59]);
+  cv.fillRect(190, 260, 520, 44, [255, 255, 255]);
+  cv.strokeRect(190, 260, 520, 44, 1, accent);
+  cv.drawTextCentered("LEBAR 18 CM (TINGGI PROPORSIONAL)", 275, 2, accent);
+
+  return encodeRgbaToPng(W, H, cv.data);
+}
+
+function pageBreakParagraphXml(): string {
+  return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr><w:br w:type="page"/></w:r></w:p>';
+}
+
 // ============================================================================
 // OOXML Prototype Inject & Strip Helpers
 // ============================================================================
@@ -402,6 +435,7 @@ function makeTableCell(
     borderNone?: boolean;
     gridSpan?: number;
     marginSideDxa?: number;
+    marginVertDxa?: number;
   }
 ): string {
   const span = opts?.gridSpan && opts.gridSpan > 1 ? `<w:gridSpan w:val="${opts.gridSpan}"/>` : "";
@@ -413,7 +447,8 @@ function makeTableCell(
     : "";
   const vAlign = opts?.vAlign ? `<w:vAlign w:val="${opts.vAlign}"/>` : "";
   const side = opts?.marginSideDxa ?? 100;
-  const margins = `<w:tcMar><w:top w:w="60" w:type="dxa"/><w:left w:w="${side}" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="${side}" w:type="dxa"/></w:tcMar>`;
+  const vert = opts?.marginVertDxa ?? 60;
+  const margins = `<w:tcMar><w:top w:w="${vert}" w:type="dxa"/><w:left w:w="${side}" w:type="dxa"/><w:bottom w:w="${vert}" w:type="dxa"/><w:right w:w="${side}" w:type="dxa"/></w:tcMar>`;
   return `<w:tc><w:tcPr><w:tcW w:w="${widthDxa}" w:type="dxa"/>${span}${borders}${shd}${margins}${vAlign}</w:tcPr>${contentXml}</w:tc>`;
 }
 
@@ -480,10 +515,15 @@ function formatBoqQty(val: number): string {
 
 export function buildVolumeBoqTableXml(
   rows: VolumeBoqRowInput[],
-  opts: { fontFamily: string; totalWidthDxa?: number }
+  opts: { fontFamily: string; totalWidthDxa?: number; compact?: boolean }
 ): string {
   const totalWidthDxa = opts.totalWidthDxa ?? 9026;
   const fontFamily = opts.fontFamily;
+  const compact = Boolean(opts.compact);
+  const sz = compact ? 15 : 18;
+  const spaceAfter = compact ? 0 : 20;
+  const vertMar = compact ? 24 : 60;
+  const sideMar = compact ? 55 : 75;
   const scale = totalWidthDxa / 9026;
   const widths = [450, 1480, 3296, 760, 750, 770, 760, 760].map((w) =>
     Math.round(w * scale)
@@ -505,20 +545,33 @@ export function buildVolumeBoqTableXml(
         makeTableCell(
           paragraphXml(String(label), {
             bold: true,
-            sizeHalfPt: 18,
+            sizeHalfPt: sz,
             align: align as "left" | "center" | "right",
-            spaceAfter: 20,
+            spaceAfter,
             fontFamily,
           }),
           Number(w),
-          { shadingFill: "E5E7EB", vAlign: "center", marginSideDxa: 75 }
+          { shadingFill: "E5E7EB", vAlign: "center", marginSideDxa: sideMar, marginVertDxa: vertMar }
         )
       )
       .join(""),
     { cantSplit: true, tblHeader: true }
   );
 
-  const body = rows.map((row, idx) => {
+  const safeRows: VolumeBoqRowInput[] =
+    rows.length > 0
+      ? rows
+      : [
+          {
+            code: "-",
+            uraian: "Belum ada item BOQ pada LOP ini.",
+            satuan: "-",
+            drm: 0,
+            aktual: 0,
+          },
+        ];
+
+  const body = safeRows.map((row, idx) => {
     const drm = Number(row.drm || 0);
     const aktual = Number(row.aktual || 0);
     const tambah = aktual > drm ? aktual - drm : 0;
@@ -526,12 +579,12 @@ export function buildVolumeBoqTableXml(
 
     return makeTableRow(
       [
-        [String(idx + 1), widths[0], "center", true],
+        [rows.length > 0 ? String(idx + 1) : "-", widths[0], "center", true],
         [row.code || "-", widths[1], "center", false],
         [row.uraian || "-", widths[2], "left", false],
         [row.satuan || "-", widths[3], "center", false],
-        [formatBoqQty(drm), widths[4], "right", false],
-        [formatBoqQty(aktual), widths[5], "right", false],
+        [rows.length > 0 ? formatBoqQty(drm) : "-", widths[4], "right", false],
+        [rows.length > 0 ? formatBoqQty(aktual) : "-", widths[5], "right", false],
         [tambah > 0 ? formatBoqQty(tambah) : "-", widths[6], "right", false],
         [kurang > 0 ? formatBoqQty(kurang) : "-", widths[7], "right", false],
       ]
@@ -539,13 +592,13 @@ export function buildVolumeBoqTableXml(
           makeTableCell(
             paragraphXml(String(val), {
               bold: Boolean(isBold),
-              sizeHalfPt: 18,
+              sizeHalfPt: sz,
               align: align as "left" | "center" | "right",
-              spaceAfter: 20,
+              spaceAfter,
               fontFamily,
             }),
             Number(w),
-            { vAlign: "center", marginSideDxa: 75 }
+            { vAlign: "center", marginSideDxa: sideMar, marginVertDxa: vertMar }
           )
         )
         .join(""),
@@ -556,8 +609,83 @@ export function buildVolumeBoqTableXml(
   return makeTable(widths, [header, ...body]);
 }
 
-function buildSampleBoqTableXml(totalWidthDxa: number, fontFamily: string): string {
-  return buildVolumeBoqTableXml(PROTOTYPE_SAMPLE_BOQ_ROWS, { fontFamily, totalWidthDxa });
+/**
+ * Sisipkan tabel BOQ pada halaman pertama BA Survei tepat di bawah baris/paragraf
+ * `c. Detil BOQ: Terlampir` dan sebelum blok tanda tangan.
+ */
+export function insertSurveyPage1BoqTableXml(
+  docXml: string,
+  boqBlockXml: string
+): { docXml: string; inserted: boolean } {
+  const bodyStart = docXml.indexOf("<w:body>");
+  const bodyEnd = docXml.lastIndexOf("</w:body>");
+  if (bodyStart < 0 || bodyEnd <= bodyStart) return { docXml, inserted: false };
+  const bodyXml = docXml.slice(bodyStart + 8, bodyEnd);
+
+  // Cari tabel atau paragraf teratas yang memuat teks "Detil BOQ" atau "Kebutuhan Kabel"
+  const tblRe = /<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>/g;
+  let insertBodyOffset = -1;
+  let m: RegExpExecArray | null;
+  while ((m = tblRe.exec(bodyXml)) !== null) {
+    const plain = m[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    if (/Detil\s*BOQ/i.test(plain) || /Kebutuhan\s*Kabel/i.test(plain)) {
+      insertBodyOffset = m.index + m[0].length;
+      break;
+    }
+  }
+
+  if (insertBodyOffset < 0) {
+    const pRe = /<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
+    while ((m = pRe.exec(bodyXml)) !== null) {
+      const plain = m[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      if (/Detil\s*BOQ/i.test(plain)) {
+        insertBodyOffset = m.index + m[0].length;
+        break;
+      }
+    }
+  }
+
+  if (insertBodyOffset < 0) return { docXml, inserted: false };
+
+  // Lewati & ringkas paragraf kosong tepat setelah tabel/paragraf Detil BOQ sebelum tanda tangan
+  const tailAfterAnchor = bodyXml.slice(insertBodyOffset);
+  let consumedEmptyLen = 0;
+  while (true) {
+    const emptyPM = tailAfterAnchor
+      .slice(consumedEmptyLen)
+      .match(/^\s*(<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>)/);
+    if (!emptyPM) break;
+    const pXml = emptyPM[1];
+    const hasContent = /<w:t\b|<w:drawing\b|<w:pict\b|<w:sectPr\b|<w:br\b/i.test(pXml);
+    if (hasContent) break;
+    consumedEmptyLen += emptyPM[0].length;
+  }
+
+  const spacerTop = '<w:p><w:pPr><w:spacing w:before="40" w:after="20"/></w:pPr></w:p>';
+  const spacerBottom = '<w:p><w:pPr><w:spacing w:before="20" w:after="40"/></w:pPr></w:p>';
+  const nextBodyXml =
+    bodyXml.slice(0, insertBodyOffset) +
+    spacerTop +
+    boqBlockXml +
+    spacerBottom +
+    bodyXml.slice(insertBodyOffset + consumedEmptyLen);
+
+  return {
+    docXml: docXml.slice(0, bodyStart + 8) + nextBodyXml + docXml.slice(bodyEnd),
+    inserted: true,
+  };
+}
+
+export function buildSampleBoqTableXml(
+  totalWidthDxa: number,
+  fontFamily: string,
+  compact = false
+): string {
+  return buildVolumeBoqTableXml(PROTOTYPE_SAMPLE_BOQ_ROWS, {
+    fontFamily,
+    totalWidthDxa,
+    compact,
+  });
 }
 
 function buildProtoPhotoCellXml(opts: {
@@ -569,10 +697,16 @@ function buildProtoPhotoCellXml(opts: {
   docPrId: number;
   caption: string;
   fontFamily: string;
+  indLeftDxa?: number;
+  indRightDxa?: number;
 }): string {
   const hasCaption = Boolean(opts.caption.trim());
+  const indXml =
+    opts.indLeftDxa || opts.indRightDxa
+      ? `<w:ind w:left="${opts.indLeftDxa ?? 0}" w:right="${opts.indRightDxa ?? 0}"/>`
+      : "";
   const drawingPara =
-    `<w:p><w:pPr><w:spacing w:before="60" w:after="${hasCaption ? 60 : 120}"/><w:jc w:val="${opts.align}"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    `<w:p><w:pPr><w:spacing w:before="60" w:after="${hasCaption ? 60 : 120}"/>${indXml}<w:jc w:val="${opts.align}"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${opts.emuW}" cy="${opts.emuH}"/>` +
     `<wp:docPr id="${opts.docPrId}" name="Prototype Photo ${opts.docPrId}"/>` +
     `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
@@ -594,37 +728,24 @@ function buildProtoPhotoCellXml(opts: {
   );
 }
 
-/**
- * Hapus blok prototype simulasi Evidence Survei dari `word/document.xml` (mis. sebelum diganti evidence LOP nyata).
- */
-export async function stripSurveyPrototypeFromDocxBuffer(docxBuf: Buffer): Promise<Buffer> {
-  const zip = await JSZip.loadAsync(docxBuf);
-  const docFile = zip.file("word/document.xml");
-  if (!docFile) return docxBuf;
-
-  let docXml = await docFile.async("string");
+export function removeBookmarkBlockFromXml(docXml: string, bookmarkName: string): string {
   const startMatch = docXml.match(
-    new RegExp(`<w:bookmarkStart\\b[^>]*\\bw:name="${SURVEY_PROTO_BOOKMARK_NAME}"[^>]*\\/>`)
+    new RegExp(`<w:bookmarkStart\\b[^>]*\\bw:name="${bookmarkName}"[^>]*\\/>`)
   );
-  if (!startMatch || startMatch.index === undefined) {
-    return docxBuf;
-  }
+  if (!startMatch || startMatch.index === undefined) return docXml;
 
   const bmIdMatch = startMatch[0].match(/\bw:id="(\d+)"/);
   const bmId = bmIdMatch?.[1];
-  if (!bmId) return docxBuf;
+  if (!bmId) return docXml;
 
   const endRe = new RegExp(`<w:bookmarkEnd\\b[^>]*\\bw:id="${bmId}"[^>]*\\/>`);
   const afterStart = docXml.slice(startMatch.index);
   const endMatch = afterStart.match(endRe);
-  if (!endMatch || endMatch.index === undefined) {
-    return docxBuf;
-  }
+  if (!endMatch || endMatch.index === undefined) return docXml;
 
   let cutStart = startMatch.index;
   let cutEnd = startMatch.index + endMatch.index + endMatch[0].length;
 
-  // Jika Word membungkus bookmarkStart di awal <w:p> terpisah, ikut potong pembuka/penutupnya secara aman
   const precedingCloseP = docXml.lastIndexOf("</w:p>", cutStart);
   const precedingOpenP = docXml.lastIndexOf("<w:p", cutStart);
   const precedingCloseTbl = docXml.lastIndexOf("</w:tbl>", cutStart);
@@ -647,7 +768,24 @@ export async function stripSurveyPrototypeFromDocxBuffer(docxBuf: Buffer): Promi
     cutEnd = nextCloseP + "</w:p>".length;
   }
 
-  docXml = docXml.slice(0, cutStart) + docXml.slice(cutEnd);
+  return docXml.slice(0, cutStart) + docXml.slice(cutEnd);
+}
+
+/**
+ * Hapus blok prototype simulasi Evidence & BOQ Survei dari `word/document.xml` (mis. sebelum diganti evidence LOP nyata).
+ */
+export async function stripSurveyPrototypeFromDocxBuffer(docxBuf: Buffer): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(docxBuf);
+  const docFile = zip.file("word/document.xml");
+  if (!docFile) return docxBuf;
+
+  const origXml = await docFile.async("string");
+  let docXml = removeBookmarkBlockFromXml(origXml, SURVEY_PROTO_BOOKMARK_NAME);
+  docXml = removeBookmarkBlockFromXml(docXml, SURVEY_BOQ_P1_BOOKMARK_NAME);
+  if (docXml === origXml) {
+    return docxBuf;
+  }
+
   zip.file("word/document.xml", docXml);
 
   // Bersihkan rels & file media prototype lama yang tidak lagi direferensikan
@@ -802,6 +940,7 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
     photoCount: number;
     captionLabel: string;
   }) => {
+    chunks.push(pageBreakParagraphXml());
     chunks.push(
       paragraphXml(opts.title, {
         bold: true,
@@ -809,7 +948,6 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
         align: "center",
         spaceAfter: 40,
         fontFamily: settings.fontFamily,
-        pageBreakBefore: settings.separatePages,
       })
     );
     chunks.push(
@@ -823,6 +961,18 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
     chunks.push(buildProtoPhotoGridTable(opts));
   };
 
+  // BOQ Halaman 1 (di bawah "c. Detil BOQ: Terlampir", di atas tanda tangan)
+  let boqPlacedOnPage1 = false;
+  if (settings.sections.boq.enabled && settings.includeBoqTable) {
+    const boqP1Xml =
+      `<w:bookmarkStart w:id="${SURVEY_BOQ_P1_BOOKMARK_ID}" w:name="${SURVEY_BOQ_P1_BOOKMARK_NAME}"/>` +
+      buildSampleBoqTableXml(printableDxa, settings.fontFamily, true) +
+      `<w:bookmarkEnd w:id="${SURVEY_BOQ_P1_BOOKMARK_ID}"/>`;
+    const res = insertSurveyPage1BoqTableXml(docXml, boqP1Xml);
+    docXml = res.docXml;
+    boqPlacedOnPage1 = res.inserted;
+  }
+
   if (settings.sections.lingkungan.enabled) {
     appendPhotoGridSection({
       key: "lingkungan",
@@ -833,7 +983,11 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
     });
   }
 
-  if (settings.sections.boq.enabled && (settings.includeBoqTable || settings.includeBoqPhotos)) {
+  if (
+    settings.sections.boq.enabled &&
+    (settings.includeBoqPhotos || (!boqPlacedOnPage1 && settings.includeBoqTable))
+  ) {
+    chunks.push(pageBreakParagraphXml());
     chunks.push(
       paragraphXml(settings.sections.boq.title, {
         bold: true,
@@ -841,7 +995,6 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
         align: "center",
         spaceAfter: 40,
         fontFamily: settings.fontFamily,
-        pageBreakBefore: settings.separatePages,
       })
     );
     chunks.push(
@@ -853,7 +1006,7 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
       })
     );
 
-    if (settings.includeBoqTable) {
+    if (!boqPlacedOnPage1 && settings.includeBoqTable) {
       chunks.push(buildSampleBoqTableXml(printableDxa, settings.fontFamily));
     }
 
@@ -862,7 +1015,7 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
         paragraphXml("Lampiran Gambar BOQ Survei (Simulasi):", {
           bold: true,
           sizeHalfPt: subtitleHalfPt,
-          spaceBefore: settings.includeBoqTable ? 160 : 0,
+          spaceBefore: !boqPlacedOnPage1 && settings.includeBoqTable ? 160 : 0,
           spaceAfter: 80,
           fontFamily: settings.fontFamily,
         })
@@ -888,16 +1041,67 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
   }
 
   if (settings.sections.kml.enabled) {
-    appendPhotoGridSection({
-      key: "kml",
-      title: settings.sections.kml.title,
-      subtitle: settings.sections.kml.subtitle,
-      photoCount: settings.sections.kml.prototypePhotoCount,
-      captionLabel: "Evidence KML / Jalur FO",
-    });
+    chunks.push(pageBreakParagraphXml());
+    chunks.push(
+      paragraphXml(settings.sections.kml.title, {
+        bold: true,
+        sizeHalfPt: titleHalfPt,
+        align: "center",
+        spaceAfter: 40,
+        fontFamily: settings.fontFamily,
+      })
+    );
+    chunks.push(
+      paragraphXml(settings.sections.kml.subtitle, {
+        sizeHalfPt: subtitleHalfPt,
+        align: "center",
+        spaceAfter: 120,
+        fontFamily: settings.fontFamily,
+      })
+    );
+    const kmlEmuW = SURVEY_KML_WIDTH_EMU;
+    const kmlEmuH = Math.round((kmlEmuW * 420) / 900);
+    const kmlDxa = Math.round(kmlEmuW / 635);
+    const kmlOverflowDxa = Math.max(0, kmlDxa - printableDxa);
+    const kmlIndLeft = kmlOverflowDxa > 0 ? -Math.min(marL, Math.round(kmlOverflowDxa / 2)) : 0;
+    const kmlIndRight = kmlOverflowDxa > 0 ? -Math.min(marR, Math.round(kmlOverflowDxa / 2)) : 0;
+    for (const partLabel of ["KML PLAN", "KML SURVEI"] as const) {
+      const curSeq = seq++;
+      const rId = `rIdProtoSurvey${curSeq}`;
+      const fileName = `media/proto_survei_kml_${curSeq}.png`;
+      mediaItems.push({
+        rId,
+        fileName,
+        data: generateKmlPrototypeBannerPng(partLabel),
+      });
+      chunks.push(
+        paragraphXml(partLabel === "KML PLAN" ? "KML Plan" : "KML Survei", {
+          bold: true,
+          sizeHalfPt: subtitleHalfPt,
+          align: "center",
+          spaceBefore: partLabel === "KML SURVEI" ? 120 : 20,
+          spaceAfter: 40,
+          fontFamily: settings.fontFamily,
+        })
+      );
+      chunks.push(
+        buildProtoPhotoCellXml({
+          rId,
+          fileName,
+          emuW: kmlEmuW,
+          emuH: kmlEmuH,
+          align: "center",
+          docPrId: nextDocPrId++,
+          caption: "",
+          fontFamily: settings.fontFamily,
+          indLeftDxa: kmlIndLeft,
+          indRightDxa: kmlIndRight,
+        })
+      );
+    }
   }
 
-  if (chunks.length === 0) {
+  if (chunks.length === 0 && !boqPlacedOnPage1) {
     return baseBuf;
   }
 
@@ -916,16 +1120,18 @@ export async function injectOrUpdateSurveyPrototypeInDocxBuffer(
     return `<w:document${next}>`;
   });
 
-  const wrappedXml =
-    `<w:bookmarkStart w:id="${SURVEY_PROTO_BOOKMARK_ID}" w:name="${SURVEY_PROTO_BOOKMARK_NAME}"/>` +
-    chunks.join("\n") +
-    `<w:bookmarkEnd w:id="${SURVEY_PROTO_BOOKMARK_ID}"/>`;
+  if (chunks.length > 0) {
+    const wrappedXml =
+      `<w:bookmarkStart w:id="${SURVEY_PROTO_BOOKMARK_ID}" w:name="${SURVEY_PROTO_BOOKMARK_NAME}"/>` +
+      chunks.join("\n") +
+      `<w:bookmarkEnd w:id="${SURVEY_PROTO_BOOKMARK_ID}"/>`;
 
-  const sectPrIdx = docXml.lastIndexOf("<w:sectPr");
-  if (sectPrIdx >= 0) {
-    docXml = docXml.slice(0, sectPrIdx) + wrappedXml + docXml.slice(sectPrIdx);
-  } else {
-    docXml = docXml.replace("</w:body>", `${wrappedXml}</w:body>`);
+    const sectPrIdx = docXml.lastIndexOf("<w:sectPr");
+    if (sectPrIdx >= 0) {
+      docXml = docXml.slice(0, sectPrIdx) + wrappedXml + docXml.slice(sectPrIdx);
+    } else {
+      docXml = docXml.replace("</w:body>", `${wrappedXml}</w:body>`);
+    }
   }
   zip.file("word/document.xml", docXml);
 

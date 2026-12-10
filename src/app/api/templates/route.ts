@@ -1,7 +1,12 @@
 import fs from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
+import {
+  injectOrUpdateBactBautPrototypeInDocxBuffer,
+  normalizeBactBautEvidenceSettings,
+} from "@/lib/bact-baut-evidence-template";
 import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
+import { replaceTelkomAksesLogoInDocxBuffer } from "@/lib/logo-mai";
 import { injectOrUpdateSurveyPrototypeInDocxBuffer } from "@/lib/survey-evidence-template";
 import {
   ALLOWED_TEMPLATE_DOC_TYPES,
@@ -76,7 +81,20 @@ export async function POST(request: Request) {
         );
       }
 
-      const buf = Buffer.from(await uploaded.arrayBuffer());
+      const rawBuf = Buffer.from(await uploaded.arrayBuffer());
+      let buf = await replaceTelkomAksesLogoInDocxBuffer(rawBuf);
+      if (docType === "ba-survei") {
+        buf = await injectOrUpdateSurveyPrototypeInDocxBuffer(
+          buf,
+          normalizeSurveyEvidenceSettings(null)
+        );
+      } else if (docType === "bact" || docType === "baut") {
+        buf = await injectOrUpdateBactBautPrototypeInDocxBuffer(
+          buf,
+          docType,
+          normalizeBactBautEvidenceSettings(null)
+        );
+      }
       let tokens: string[] = [];
       try {
         tokens = await extractTokensFromDocxBuffer(buf);

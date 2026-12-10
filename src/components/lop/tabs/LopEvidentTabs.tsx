@@ -591,7 +591,7 @@ function LabeledEvidentGroupsPanel({
               <span>Tampilkan GPS (lat/lon)</span>
             </label>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground">Grid</span>
               <Input
                 type="number"
@@ -613,14 +613,29 @@ function LabeledEvidentGroupsPanel({
                 value={gridRows}
                 onChange={(e) =>
                   void onSavePatch({
-                    gridRows: Math.max(1, Math.min(6, Number(e.target.value || 2))),
+                    gridRows: Math.max(1, Math.min(6, Number(e.target.value || 4))),
                   })
                 }
                 className="h-7 w-14 text-center text-xs tabular-nums"
               />
-              <span className="text-[11px] text-muted-foreground">
-                (cols × rows per halaman)
-              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant={gridCols === 3 && gridRows === 4 ? "default" : "outline"}
+                onClick={() => void onSavePatch({ gridCols: 3, gridRows: 4 })}
+                className="h-7 px-2 text-[11px]"
+              >
+                4×3 (12)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={gridCols === 3 && gridRows === 3 ? "default" : "outline"}
+                onClick={() => void onSavePatch({ gridCols: 3, gridRows: 3 })}
+                className="h-7 px-2 text-[11px]"
+              >
+                3×3 (9)
+              </Button>
             </div>
 
             {showGps && (

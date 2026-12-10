@@ -1,6 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 import JSZip from "jszip";
+import { normalizeBactBautEvidenceSettings } from "@/lib/bact-baut-evidence-template";
+import { replaceTelkomAksesLogoInDocxBuffer } from "@/lib/logo-mai";
 import {
   normalizeSurveyEvidenceSettings,
   resolveSurveyEvidenceForDocType,
@@ -38,6 +40,9 @@ export function createDefaultManifest(docType?: TemplateDocType): TemplateManife
     ...(docType === "ba-survei"
       ? { surveyEvidence: normalizeSurveyEvidenceSettings(null) }
       : {}),
+    ...(docType === "bact" || docType === "baut"
+      ? { bactBautEvidence: normalizeBactBautEvidenceSettings(null) }
+      : {}),
   };
 }
 
@@ -51,12 +56,17 @@ export async function readTemplatesDb(): Promise<TemplatesDatabase> {
             t.docType,
             t.manifest?.surveyEvidence
           );
+          const bactBautEvidence =
+            t.docType === "bact" || t.docType === "baut"
+              ? normalizeBactBautEvidenceSettings(t.manifest?.bactBautEvidence)
+              : undefined;
           return {
             ...t,
             manifest: {
               ...createDefaultManifest(t.docType),
               ...(t.manifest ?? {}),
               ...(surveyEvidence ? { surveyEvidence } : {}),
+              ...(bactBautEvidence ? { bactBautEvidence } : {}),
             },
             tokens: Array.isArray(t.tokens) ? t.tokens : [],
           };
@@ -250,7 +260,8 @@ export async function renderDocxFromTemplateBuffer(
   templateBuf: Buffer,
   tokenValues: Record<string, string>
 ): Promise<Buffer> {
-  const zip = await JSZip.loadAsync(templateBuf);
+  const logoUpdatedBuf = await replaceTelkomAksesLogoInDocxBuffer(templateBuf);
+  const zip = await JSZip.loadAsync(logoUpdatedBuf);
   for (const xmlPath of getTargetXmlPaths(zip)) {
     const file = zip.file(xmlPath);
     if (!file) continue;

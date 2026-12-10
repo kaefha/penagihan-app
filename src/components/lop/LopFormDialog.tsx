@@ -75,7 +75,7 @@ export function LopFormDialog({
   const [pid, setPid] = useState("");
   const [wbs, setWbs] = useState("");
   const [pelaksanaId, setPelaksanaId] = useState("NONE");
-  const [pelaksana, setPelaksana] = useState("PT. TELKOM AKSES");
+  const [pelaksana, setPelaksana] = useState("PT Mitra Akses Insani");
   const [pmPersonelId, setPmPersonelId] = useState("NONE");
   const [kontrakId, setKontrakId] = useState("NONE");
   const [suratPesananId, setSuratPesananId] = useState("NONE");
@@ -123,7 +123,7 @@ export function LopFormDialog({
           (p) => p.name.trim().toLowerCase() === (editLop.pelaksana || "").trim().toLowerCase()
         );
       setPelaksanaId(matchedPlk?.id || editLop.pelaksanaId || "NONE");
-      setPelaksana(matchedPlk?.name || editLop.pelaksana || "PT. TELKOM AKSES");
+      setPelaksana(matchedPlk?.name || editLop.pelaksana || "PT Mitra Akses Insani");
 
       setPmPersonelId(editLop.pmPersonelId || "NONE");
       setSuratPesananId(editLop.suratPesananId || "NONE");
@@ -158,7 +158,7 @@ export function LopFormDialog({
       setPid("");
       setWbs("");
       setPelaksanaId(pelaksanas[0]?.id ?? "NONE");
-      setPelaksana(pelaksanas[0]?.name ?? "PT. TELKOM AKSES");
+      setPelaksana(pelaksanas[0]?.name ?? "PT Mitra Akses Insani");
       setPmPersonelId("NONE");
       setKontrakId("NONE");
       setSuratPesananId("NONE");

@@ -109,9 +109,9 @@ const GALLERY_TAB_CONFIGS = [
     bucket: "otdr",
     key: "otdrFiles" as const,
     title: "Evidence OTDR",
-    description: "Unggah gambar/PDF hasil ukur OTDR untuk lokasi ini.",
+    description: "Unggah gambar, PDF, atau file .sor hasil ukur OTDR untuk lokasi ini.",
     emptyText: 'Belum ada file OTDR. Klik "Unggah File".',
-    accept: "image/*,.pdf",
+    accept: "image/*,.pdf,.sor",
   },
   {
     value: "kml",
@@ -173,7 +173,7 @@ function createClientDefaultDetail(lopId: string): LopProjectDetail {
       jumlahOdp: 1,
       odpAwal: "ODP-001",
       judulKop: "",
-      pelaksana: "PT. TELKOM AKSES",
+      pelaksana: "PT Mitra Akses Insani",
       catatan: "",
     },
     opmGroups: [],
@@ -332,7 +332,7 @@ export function LopDetailView({ lopId }: { lopId: string }) {
       detail.surveiLingkunganFiles.length > 0,
       detail.boqRows.length + detail.boqAttachments.length > 0,
       detail.otdrFiles.length > 0,
-      detail.kmlFiles.length > 0,
+      (detail.kmlPlanFiles?.length ?? 0) + detail.kmlFiles.length > 0,
     ].filter(Boolean).length;
     const pekerjaanPhotos = detail.evidentPekerjaanTasks.reduce(
       (sum, t) => sum + t.photos.length,
@@ -353,7 +353,10 @@ export function LopDetailView({ lopId }: { lopId: string }) {
       "evident-pasca": pascaPhotos > 0 ? String(pascaPhotos) : "",
       opm: detail.opmGroups.length > 0 ? String(detail.opmGroups.length) : "",
       otdr: detail.otdrFiles.length > 0 ? String(detail.otdrFiles.length) : "",
-      kml: detail.kmlFiles.length > 0 ? String(detail.kmlFiles.length) : "",
+      kml:
+        (detail.kmlPlanFiles?.length ?? 0) + detail.kmlFiles.length > 0
+          ? String((detail.kmlPlanFiles?.length ?? 0) + detail.kmlFiles.length)
+          : "",
       mancore: detail.mancoreFiles.length > 0 ? String(detail.mancoreFiles.length) : "",
       boq: detail.boqRows.length > 0 ? String(detail.boqRows.length) : "",
       "form-opm": detail.formOpmFiles.length > 0 ? String(detail.formOpmFiles.length) : "",
@@ -702,10 +705,22 @@ export function LopDetailView({ lopId }: { lopId: string }) {
               className={hasEvidenceHeader ? "mt-0 space-y-3" : "mt-0"}
             >
               {hasEvidenceHeader && renderSectionHeader(cfg.value, cfg.title)}
+              {cfg.value === "kml" && (
+                <LopAssetGallery
+                  lopId={lop.id}
+                  bucket="kml-plan"
+                  title="KML Plan (BA Survei — Bagian Atas)"
+                  description="Unggah foto/screenshot jalur KML Plan untuk BA Survei (lebar 18 cm, tampil di atas KML Survei)."
+                  emptyText='Belum ada foto KML Plan. Klik "Unggah File".'
+                  accept={cfg.accept}
+                  assets={detail.kmlPlanFiles ?? []}
+                  onAssetsChange={(assets) => saveDetailPatch({ kmlPlanFiles: assets })}
+                />
+              )}
               <LopAssetGallery
                 lopId={lop.id}
                 bucket={cfg.bucket}
-                title={cfg.title}
+                title={cfg.value === "kml" ? "KML Survei / Uji Terima" : cfg.title}
                 description={cfg.description}
                 emptyText={cfg.emptyText}
                 accept={cfg.accept}

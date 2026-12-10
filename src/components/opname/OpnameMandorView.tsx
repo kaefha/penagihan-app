@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AppDatabase, KasbonEntry } from "@/types/opname";
 import { resolveDesignatorsForKontrak } from "@/components/lop/boq-io";
@@ -324,6 +324,29 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
     }
   }
 
+  async function handleSyncFromBoq() {
+    try {
+      const res = await fetch("/api/opname", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entity: "syncFromBoq", item: {} }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        syncedHdpe?: number;
+        syncedProgress?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error || "Gagal sinkronisasi dari BOQ.");
+      toast.success(
+        `Sinkronisasi BOQ selesai (${json.syncedProgress ?? 0} progress baru, ${json.syncedHdpe ?? 0} HDPE diperbarui).`
+      );
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal sinkronisasi BOQ.");
+    }
+  }
+
   async function handleSaveHdpe(lopId: string, mandorId: string) {
     const key = `${lopId}__${mandorId}`;
     const cur = hdpeEdits[key] ?? { desain: "0", aktual: "0" };
@@ -629,6 +652,18 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                 ))}
               </SelectContent>
             </Select>
+          )}
+          {(section === "status" || section === "progress") && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleSyncFromBoq()}
+              title="Tarik data Aktual BOQ & HDPE dari Detail LOP ke Opname Mandor"
+            >
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              Tarik dari BOQ LOP
+            </Button>
           )}
           {loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
         </div>
