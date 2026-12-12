@@ -15,6 +15,7 @@ import {
   PanelRightOpen,
   Route,
   Scan,
+  Sparkles,
   SquareDashedMousePointer,
   Tag,
   Trash2,
@@ -30,6 +31,13 @@ import {
   CadSymbolPreviewPanel,
   type PreviewLayerSpec,
 } from "@/components/tools/CadSymbolPreviewPanel";
+import {
+  ACI_TO_HEX,
+  CAD_COLOR_OPTIONS,
+  CAD_SYMBOL_OPTIONS,
+  CadColorPickerButton,
+  CadSymbolPickerButton,
+} from "@/components/tools/CadStylePickers";
 import { KmlLayerTree } from "@/components/tools/KmlLayerTree";
 import type { LatLonBounds, MapStyleMode } from "@/components/tools/KmlPreviewMap";
 import type { DwgReadResult, KmlFeature, KmlParseResult } from "@/types/cad";
@@ -92,50 +100,6 @@ const CRS_OPTIONS = [
   { value: "EPSG:4326", label: "WGS84 (Lat / Lon Derajat)" },
 ];
 
-const CAD_SYMBOL_OPTIONS = [
-  { value: "SYM_NEW_POLE", label: "Titik: Tiang Baru / Solid Dot (●)" },
-  { value: "SYM_EXISTING_POLE", label: "Titik: Tiang Eksisting (TEMPLATE)" },
-  { value: "SYM_TIANG", label: "Titik: Tiang Silang (⊗)" },
-  { value: "SYM_ODP", label: "Titik: ODP (TEMPLATE)" },
-  { value: "SYM_ODC", label: "Titik: ODC (TEMPLATE)" },
-  { value: "SYM_HH", label: "Titik: Handhole / HH (TEMPLATE)" },
-  { value: "SYM_CLOSURE", label: "Titik: Closure (TEMPLATE)" },
-  { value: "SYM_OTB", label: "Titik: OTB (TEMPLATE)" },
-  { value: "SYM_SLACK_SUPPORT", label: "Titik: Slack Support (TEMPLATE)" },
-  { value: "SYM_STO_OLT", label: "Titik: STO / OLT (TEMPLATE)" },
-  { value: "TOWER", label: "Titik: Tower / Site (TEMPLATE)" },
-  { value: "SYM_SOLID_DOT", label: "Titik: Bulat Penuh Hatch (●)" },
-  { value: "SYM_DEFAULT", label: "Titik: Lingkaran Titik (⊙)" },
-  { value: "LINE_CONTINUOUS", label: "Garis: Penuh / Kabel (───)" },
-  { value: "LINE_DASHED", label: "Garis: Putus / Galian (- - -)" },
-  { value: "LINE_DASHDOT", label: "Garis: Rencana (_ . _)" },
-  { value: "LINE_DOTTED", label: "Garis: Titik-Titik (. . .)" },
-  { value: "LINE_CENTER", label: "Garis: Center (─── - ───)" },
-  { value: "LINE_HIDDEN", label: "Garis: Hidden (-- -- --)" },
-];
-
-const CAD_COLOR_OPTIONS = [
-  { value: "1", label: "Merah (1)", hex: "#ef4444" },
-  { value: "2", label: "Kuning (2)", hex: "#eab308" },
-  { value: "3", label: "Hijau (3)", hex: "#22c55e" },
-  { value: "4", label: "Cyan (4)", hex: "#06b6d4" },
-  { value: "5", label: "Biru (5)", hex: "#3b82f6" },
-  { value: "6", label: "Magenta (6)", hex: "#d946ef" },
-  { value: "7", label: "Putih / Hitam (7)", hex: "#1e293b" },
-  { value: "8", label: "Abu-abu (8)", hex: "#64748b" },
-  { value: "9", label: "Abu Muda (9)", hex: "#94a3b8" },
-  { value: "30", label: "Oranye (30)", hex: "#f97316" },
-  { value: "92", label: "Hijau Muda (92)", hex: "#4ade80" },
-  { value: "140", label: "Biru Muda (140)", hex: "#38bdf8" },
-  { value: "210", label: "Ungu (210)", hex: "#a855f7" },
-  { value: "34", label: "Coklat (34)", hex: "#a16207" },
-  { value: "230", label: "Pink (230)", hex: "#ec4899" },
-];
-
-const ACI_TO_HEX: Record<number, string> = Object.fromEntries(
-  CAD_COLOR_OPTIONS.map((c) => [Number(c.value), c.hex])
-);
-
 const DEFAULT_LAYER_COLOR_CYCLE = [1, 6, 4, 2, 5, 3, 30];
 
 const POINT_SYMBOL_CYCLE = [
@@ -147,6 +111,51 @@ const POINT_SYMBOL_CYCLE = [
   "SYM_EXISTING_POLE",
   "SYM_OTB",
 ];
+
+const COMPONENT_PRESETS: Array<{
+  key: string;
+  label: string;
+  defaultSymbol: string;
+  defaultColor: number;
+  kind: "point" | "line";
+}> = [
+  { key: "ODP", label: "ODP", defaultSymbol: "SYM_ODP", defaultColor: 30, kind: "point" },
+  { key: "ODC", label: "ODC", defaultSymbol: "SYM_ODC", defaultColor: 5, kind: "point" },
+  { key: "TIANG_BARU", label: "Tiang Baru", defaultSymbol: "SYM_NEW_POLE", defaultColor: 1, kind: "point" },
+  { key: "TIANG_EXIST", label: "Tiang Eksisting", defaultSymbol: "SYM_EXISTING_POLE", defaultColor: 3, kind: "point" },
+  { key: "HANDHOLE", label: "Handhole / MH", defaultSymbol: "SYM_HH", defaultColor: 4, kind: "point" },
+  { key: "CLOSURE", label: "Closure / Joint", defaultSymbol: "SYM_CLOSURE", defaultColor: 2, kind: "point" },
+  { key: "OTB", label: "OTB / ODF", defaultSymbol: "SYM_OTB", defaultColor: 210, kind: "point" },
+  { key: "SLACK", label: "Slack Support", defaultSymbol: "SYM_SLACK_SUPPORT", defaultColor: 92, kind: "point" },
+  { key: "STO", label: "STO / OLT", defaultSymbol: "SYM_STO_OLT", defaultColor: 140, kind: "point" },
+  { key: "TOWER", label: "Tower / Site", defaultSymbol: "TOWER", defaultColor: 230, kind: "point" },
+  { key: "GALIAN", label: "Galian / Boring", defaultSymbol: "LINE_DASHED", defaultColor: 2, kind: "line" },
+  { key: "RENCANA", label: "Jalur Rencana", defaultSymbol: "LINE_DASHDOT", defaultColor: 4, kind: "line" },
+  { key: "KABEL", label: "Jalur Kabel", defaultSymbol: "LINE_CONTINUOUS", defaultColor: 5, kind: "line" },
+  { key: "POLIGON", label: "Area / Poligon", defaultSymbol: "LINE_CONTINUOUS", defaultColor: 3, kind: "line" },
+  { key: "LAINNYA", label: "Titik Lainnya", defaultSymbol: "SYM_DEFAULT", defaultColor: 6, kind: "point" },
+];
+
+function classifyFeatureComponentKey(feat: KmlFeature): string {
+  const txt = ` ${feat.name} ${feat.layer} ${feat.description} `.toLowerCase();
+  if (feat.type === "Polygon") return "POLIGON";
+  if (feat.type === "LineString") {
+    if (/(galian|trench|boring|bore|duct|subduct|tanam|\bkt\b)/.test(txt)) return "GALIAN";
+    if (/(rencana|plan|usulan)/.test(txt)) return "RENCANA";
+    return "KABEL";
+  }
+  if (/(tower|site|combat)/.test(txt)) return "TOWER";
+  if (/(otb|odf)/.test(txt)) return "OTB";
+  if (/(slack)/.test(txt)) return "SLACK";
+  if (/(sto|olt)/.test(txt)) return "STO";
+  if (/(handhole|manhole|\bhh\b|\bmh\b|hh-|mh-|hh_|mh_)/.test(txt)) return "HANDHOLE";
+  if (/(odc|cabinet|kabinet)/.test(txt)) return "ODC";
+  if (/(odp|splitter)/.test(txt)) return "ODP";
+  if (/(closure|sambung|\bjc\b|jc-)/.test(txt)) return "CLOSURE";
+  if (/(eksisting|existing|lama|\bte\b|te-|te_)/.test(txt)) return "TIANG_EXIST";
+  if (/(tiang|pole|\bt7\b|\bt9\b|t-7|t-9|pu-|\btn\b|tn-|tn_)/.test(txt)) return "TIANG_BARU";
+  return "LAINNYA";
+}
 
 function inferInitialLayerSymbol(
   layerName: string,
@@ -461,6 +470,11 @@ export default function KmlDwgToolsPage() {
   const [layerColors, setLayerColors] = useState<Record<string, number>>({});
   const [layerLineWidths, setLayerLineWidths] = useState<Record<string, string>>({});
   const [layerSymbolScales, setLayerSymbolScales] = useState<Record<string, string>>({});
+  const [featureSymbols, setFeatureSymbols] = useState<Record<string, string>>({});
+  const [featureColors, setFeatureColors] = useState<Record<string, number>>({});
+  const [featureLineWidths, setFeatureLineWidths] = useState<Record<string, string>>({});
+  const [featureSymbolScales, setFeatureSymbolScales] = useState<Record<string, string>>({});
+  const [styleTab, setStyleTab] = useState<"component" | "layer">("component");
   const [kopPelaksana, setKopPelaksana] = useState("PT Mitra Akses Insani");
   const [kopSto, setKopSto] = useState("PANTON LABU");
   const [kopSkala, setKopSkala] = useState("1:1000");
@@ -584,6 +598,10 @@ export default function KmlDwgToolsPage() {
       });
       setLayerSymbols(initialSymbols);
       setLayerColors(initialColors);
+      setFeatureSymbols({});
+      setFeatureColors({});
+      setFeatureLineWidths({});
+      setFeatureSymbolScales({});
 
       const featState: Record<string, boolean> = {};
       for (const f of data.features) {
@@ -778,11 +796,11 @@ export default function KmlDwgToolsPage() {
         return true;
       })
       .map((f) => {
-        const aci = layerColors[f.layer];
+        const aci = featureColors[f.id] ?? layerColors[f.layer];
         const hex = aci !== undefined ? ACI_TO_HEX[aci] : undefined;
         return hex ? { ...f, color: hex } : f;
       });
-  }, [kmlData, selectedFeatureIds, customBox, layerColors]);
+  }, [kmlData, selectedFeatureIds, customBox, featureColors, layerColors]);
 
   function handleToggleFeatureIds(ids: string[], checked: boolean) {
     setSelectedFeatureIds((prev) => {
@@ -839,6 +857,103 @@ export default function KmlDwgToolsPage() {
     return counts;
   }, [kmlData]);
 
+  const componentGroups = useMemo(() => {
+    if (!kmlData) return [];
+    const byKey = new Map<string, KmlFeature[]>();
+    for (const f of kmlData.features) {
+      const k = classifyFeatureComponentKey(f);
+      const list = byKey.get(k);
+      if (list) list.push(f);
+      else byKey.set(k, [f]);
+    }
+    return COMPONENT_PRESETS.filter((p) => byKey.has(p.key)).map((preset) => {
+      const items = byKey.get(preset.key) ?? [];
+      const sample = items[0];
+      const currentSymbol =
+        (sample ? featureSymbols[sample.id] || layerSymbols[sample.layer] : undefined) ||
+        preset.defaultSymbol;
+      const currentColor =
+        (sample ? featureColors[sample.id] ?? layerColors[sample.layer] : undefined) ??
+        preset.defaultColor;
+      const currentScale = sample
+        ? featureSymbolScales[sample.id] ?? layerSymbolScales[sample.layer] ?? ""
+        : "";
+      const currentWidth = sample
+        ? featureLineWidths[sample.id] ?? layerLineWidths[sample.layer] ?? ""
+        : "";
+      return {
+        ...preset,
+        items,
+        currentSymbol,
+        currentColor,
+        currentScale,
+        currentWidth,
+      };
+    });
+  }, [
+    kmlData,
+    featureSymbols,
+    featureColors,
+    featureSymbolScales,
+    featureLineWidths,
+    layerSymbols,
+    layerColors,
+    layerSymbolScales,
+    layerLineWidths,
+  ]);
+
+  function applyComponentGroupPatch(
+    items: KmlFeature[],
+    patch: { symbol?: string; color?: number; scale?: string; lineWidth?: string }
+  ) {
+    if (patch.symbol !== undefined) {
+      setFeatureSymbols((prev) => {
+        const next = { ...prev };
+        for (const f of items) next[f.id] = patch.symbol!;
+        return next;
+      });
+    }
+    if (patch.color !== undefined) {
+      setFeatureColors((prev) => {
+        const next = { ...prev };
+        for (const f of items) next[f.id] = patch.color!;
+        return next;
+      });
+    }
+    if (patch.scale !== undefined) {
+      setFeatureSymbolScales((prev) => {
+        const next = { ...prev };
+        for (const f of items) next[f.id] = patch.scale!;
+        return next;
+      });
+    }
+    if (patch.lineWidth !== undefined) {
+      setFeatureLineWidths((prev) => {
+        const next = { ...prev };
+        for (const f of items) next[f.id] = patch.lineWidth!;
+        return next;
+      });
+    }
+  }
+
+  function handleAutoDetectComponents() {
+    if (!kmlData || kmlData.features.length === 0) return;
+    const nextSym: Record<string, string> = {};
+    const nextCol: Record<string, number> = {};
+    for (const grp of componentGroups) {
+      for (const f of grp.items) {
+        nextSym[f.id] = grp.defaultSymbol;
+        nextCol[f.id] = grp.defaultColor;
+      }
+    }
+    setFeatureSymbols(nextSym);
+    setFeatureColors(nextCol);
+    setStyleTab("component");
+    toast.success(
+      `Berhasil mendeteksi ${componentGroups.length} jenis komponen (ODP, ODC, Tiang, dll) beserta warna & ikonnya.`
+    );
+  }
+
   const previewLayerSpecs: PreviewLayerSpec[] = useMemo(() => {
     if (!kmlData) return [];
     return kmlData.layers.map((layer) => {
@@ -894,6 +1009,10 @@ export default function KmlDwgToolsPage() {
             layerColors,
             layerLineWidths,
             layerSymbolScales,
+            featureSymbols,
+            featureColors,
+            featureLineWidths,
+            featureSymbolScales,
             templateConfig: includeFrame
               ? {
                   kopPelaksana,
@@ -1235,6 +1354,9 @@ export default function KmlDwgToolsPage() {
                   layerSymbols={layerSymbols}
                   layerLineWidths={layerLineWidths}
                   layerSymbolScales={layerSymbolScales}
+                  featureSymbols={featureSymbols}
+                  featureLineWidths={featureLineWidths}
+                  featureSymbolScales={featureSymbolScales}
                   symbolScale={Number(symbolScale) || 1}
                   labelTextSize={Number(labelTextSize) || 1.4}
                   includePointNames={includePointNames}
@@ -1290,6 +1412,50 @@ export default function KmlDwgToolsPage() {
                         Tidak ada deskripsi pada item ini.
                       </p>
                     )}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t pt-2">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Simbol &amp; Warna Item Ini:
+                      </span>
+                      <div className="w-40">
+                        <CadSymbolPickerButton
+                          compact
+                          value={
+                            featureSymbols[focusedFeature.id] ||
+                            layerSymbols[focusedFeature.layer] ||
+                            "SYM_DEFAULT"
+                          }
+                          colorHex={
+                            ACI_TO_HEX[
+                              featureColors[focusedFeature.id] ??
+                                layerColors[focusedFeature.layer] ??
+                                1
+                            ] ?? "#ef4444"
+                          }
+                          onChange={(sym) =>
+                            setFeatureSymbols((prev) => ({
+                              ...prev,
+                              [focusedFeature.id]: sym,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="w-32">
+                        <CadColorPickerButton
+                          compact
+                          value={
+                            featureColors[focusedFeature.id] ??
+                            layerColors[focusedFeature.layer] ??
+                            1
+                          }
+                          onChange={(col) =>
+                            setFeatureColors((prev) => ({
+                              ...prev,
+                              [focusedFeature.id]: col,
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
                   </div>
                 )}
               </CardContent>
@@ -1586,20 +1752,12 @@ export default function KmlDwgToolsPage() {
                       <div className="space-y-1">
                         <Label className="text-xs text-muted-foreground">Warna &amp; Tipe Jalan</Label>
                         <div className="grid grid-cols-2 gap-1">
-                          <Select value={roadColor} onValueChange={(v) => setRoadColor(String(v || "7"))}>
-                            <SelectTrigger className="h-8 text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {CAD_COLOR_OPTIONS.map((opt) => (
-                                <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                                  {opt.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <CadColorPickerButton
+                            value={Number(roadColor) || 7}
+                            onChange={(col) => setRoadColor(String(col))}
+                          />
                           <Select value={roadLineType} onValueChange={(v) => setRoadLineType(String(v || "CONTINUOUS"))}>
-                            <SelectTrigger className="h-8 text-xs">
+                            <SelectTrigger className="h-7 text-xs">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -1662,7 +1820,7 @@ export default function KmlDwgToolsPage() {
                   </CollapsibleContent>
                 </Collapsible>
 
-                {/* Block 4: Simbol, Garis, Warna & Ukuran per Layer */}
+                {/* Block 4: Simbol, Garis, Warna & Ukuran per Komponen / Layer */}
                 {kmlData && kmlData.layers.length > 0 && (
                   <Collapsible
                     open={panelOpen.layerStyles}
@@ -1670,114 +1828,195 @@ export default function KmlDwgToolsPage() {
                     className="rounded-lg border"
                   >
                     <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold uppercase text-muted-foreground hover:bg-muted/40">
-                      <span>Simbol, Warna &amp; Ukuran Layer ({kmlData.layers.length})</span>
+                      <span>Simbol, Ikon &amp; Warna Komponen</span>
                       <ChevronDown
                         className={`h-3.5 w-3.5 transition-transform ${
                           panelOpen.layerStyles ? "rotate-180" : ""
                         }`}
                       />
                     </CollapsibleTrigger>
-                    <CollapsibleContent className="border-t px-2.5 py-2">
-                      <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-                        {kmlData.layers.map((layer) => (
-                          <div key={layer.name} className="space-y-1 border-b pb-2 last:border-b-0 last:pb-0">
-                            <div className="flex items-center gap-1.5 truncate text-xs font-medium" title={layer.name}>
-                              <span
-                                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border"
-                                style={{
-                                  backgroundColor:
-                                    ACI_TO_HEX[layerColors[layer.name] ?? 1] ?? "#ef4444",
-                                }}
-                              />
-                              <span className="truncate">{layer.name}</span>
+                    <CollapsibleContent className="space-y-2 border-t px-2.5 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setStyleTab("component")}
+                            className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                              styleTab === "component"
+                                ? "bg-background text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            Per Komponen ({componentGroups.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStyleTab("layer")}
+                            className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                              styleTab === "layer"
+                                ? "bg-background text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            Per Layer ({kmlData.layers.length})
+                          </button>
+                        </div>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={handleAutoDetectComponents}
+                          title="Deteksi otomatis simbol & warna berdasarkan nama ODP, ODC, Tiang, HH, Galian, dll"
+                        >
+                          <Sparkles className="mr-1 h-3 w-3 text-amber-500" />
+                          Auto Deteksi
+                        </Button>
+                      </div>
+
+                      {styleTab === "component" ? (
+                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                          {componentGroups.map((grp) => (
+                            <div key={grp.key} className="space-y-1.5 rounded-md border bg-muted/15 p-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-xs font-semibold">
+                                  <span
+                                    className="inline-block h-2.5 w-2.5 rounded-full border"
+                                    style={{
+                                      backgroundColor: ACI_TO_HEX[grp.currentColor] ?? "#ef4444",
+                                    }}
+                                  />
+                                  {grp.label}
+                                </span>
+                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                                  {grp.items.length} item
+                                </Badge>
+                              </div>
+                              <div className="grid grid-cols-5 gap-1.5">
+                                <div className="col-span-3">
+                                  <CadSymbolPickerButton
+                                    value={grp.currentSymbol}
+                                    colorHex={ACI_TO_HEX[grp.currentColor] ?? "#ef4444"}
+                                    onChange={(sym) =>
+                                      applyComponentGroupPatch(grp.items, { symbol: sym })
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-2">
+                                  <CadColorPickerButton
+                                    value={grp.currentColor}
+                                    onChange={(col) =>
+                                      applyComponentGroupPatch(grp.items, { color: col })
+                                    }
+                                  />
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {grp.kind === "point" ? (
+                                  <Input
+                                    type="number"
+                                    min={0.1}
+                                    max={50}
+                                    step="any"
+                                    value={grp.currentScale}
+                                    onChange={(e) =>
+                                      applyComponentGroupPatch(grp.items, { scale: e.target.value })
+                                    }
+                                    placeholder={`Ukuran simbol (${symbolScale}m)`}
+                                    className="col-span-2 h-6 text-[11px]"
+                                  />
+                                ) : (
+                                  <Input
+                                    type="number"
+                                    min={0.05}
+                                    max={10}
+                                    step={0.05}
+                                    value={grp.currentWidth}
+                                    onChange={(e) =>
+                                      applyComponentGroupPatch(grp.items, { lineWidth: e.target.value })
+                                    }
+                                    placeholder="Tebal garis (0.25m)"
+                                    className="col-span-2 h-6 text-[11px]"
+                                  />
+                                )}
+                              </div>
                             </div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              <div className="col-span-2">
-                                <Select
-                                  value={layerSymbols[layer.name] || "SYM_DEFAULT"}
-                                  onValueChange={(v) =>
-                                    setLayerSymbols((prev) => ({
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                          {kmlData.layers.map((layer) => (
+                            <div key={layer.name} className="space-y-1.5 rounded-md border bg-muted/15 p-2">
+                              <div className="flex items-center gap-1.5 truncate text-xs font-medium" title={layer.name}>
+                                <span
+                                  className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border"
+                                  style={{
+                                    backgroundColor:
+                                      ACI_TO_HEX[layerColors[layer.name] ?? 1] ?? "#ef4444",
+                                  }}
+                                />
+                                <span className="truncate">{layer.name}</span>
+                              </div>
+                              <div className="grid grid-cols-5 gap-1.5">
+                                <div className="col-span-3">
+                                  <CadSymbolPickerButton
+                                    value={layerSymbols[layer.name] || "SYM_DEFAULT"}
+                                    colorHex={ACI_TO_HEX[layerColors[layer.name] ?? 1] ?? "#ef4444"}
+                                    onChange={(sym) =>
+                                      setLayerSymbols((prev) => ({
+                                        ...prev,
+                                        [layer.name]: sym,
+                                      }))
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-2">
+                                  <CadColorPickerButton
+                                    value={layerColors[layer.name] ?? 1}
+                                    onChange={(col) =>
+                                      setLayerColors((prev) => ({
+                                        ...prev,
+                                        [layer.name]: col,
+                                      }))
+                                    }
+                                  />
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <Input
+                                  type="number"
+                                  min={0.1}
+                                  max={50}
+                                  step="any"
+                                  value={layerSymbolScales[layer.name] ?? ""}
+                                  onChange={(e) =>
+                                    setLayerSymbolScales((prev) => ({
                                       ...prev,
-                                      [layer.name]: String(v),
+                                      [layer.name]: e.target.value,
                                     }))
                                   }
-                                >
-                                  <SelectTrigger className="h-7 text-xs">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {CAD_SYMBOL_OPTIONS.map((opt) => (
-                                      <SelectItem
-                                        key={opt.value}
-                                        value={opt.value}
-                                        className="text-xs"
-                                      >
-                                        {opt.label}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
+                                  placeholder={`Skala simbol (${symbolScale})`}
+                                  className="h-6 text-[11px]"
+                                />
+                                <Input
+                                  type="number"
+                                  min={0.05}
+                                  max={10}
+                                  step={0.05}
+                                  value={layerLineWidths[layer.name] ?? ""}
+                                  onChange={(e) =>
+                                    setLayerLineWidths((prev) => ({
+                                      ...prev,
+                                      [layer.name]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Tebal garis (0.25m)"
+                                  className="h-6 text-[11px]"
+                                />
                               </div>
-                              <Select
-                                value={String(layerColors[layer.name] ?? 1)}
-                                onValueChange={(v) =>
-                                  setLayerColors((prev) => ({
-                                    ...prev,
-                                    [layer.name]: Number(v) || 1,
-                                  }))
-                                }
-                              >
-                                <SelectTrigger className="h-7 text-xs">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {CAD_COLOR_OPTIONS.map((opt) => (
-                                    <SelectItem
-                                      key={opt.value}
-                                      value={opt.value}
-                                      className="text-xs"
-                                    >
-                                      {opt.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
                             </div>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <Input
-                                type="number"
-                                min={0.1}
-                                max={50}
-                                step="any"
-                                value={layerSymbolScales[layer.name] ?? ""}
-                                onChange={(e) =>
-                                  setLayerSymbolScales((prev) => ({
-                                    ...prev,
-                                    [layer.name]: e.target.value,
-                                  }))
-                                }
-                                placeholder={`Skala simbol (${symbolScale})`}
-                                className="h-6 text-[11px]"
-                              />
-                              <Input
-                                type="number"
-                                min={0.05}
-                                max={10}
-                                step={0.05}
-                                value={layerLineWidths[layer.name] ?? ""}
-                                onChange={(e) =>
-                                  setLayerLineWidths((prev) => ({
-                                    ...prev,
-                                    [layer.name]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Tebal garis (0.25m)"
-                                className="h-6 text-[11px]"
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      )}
                     </CollapsibleContent>
                   </Collapsible>
                 )}
@@ -1992,48 +2231,33 @@ export default function KmlDwgToolsPage() {
                                       className="col-span-5 h-6 text-[11px]"
                                       placeholder="Nama di legenda"
                                     />
-                                    <Select
-                                      value={item.symbol}
-                                      onValueChange={(v) =>
-                                        setCustomLegendItems((prev) =>
-                                          prev.map((x, i) =>
-                                            i === idx ? { ...x, symbol: String(v) } : x
+                                    <div className="col-span-4">
+                                      <CadSymbolPickerButton
+                                        compact
+                                        value={item.symbol}
+                                        colorHex={ACI_TO_HEX[item.color] ?? "#ef4444"}
+                                        onChange={(sym) =>
+                                          setCustomLegendItems((prev) =>
+                                            prev.map((x, i) =>
+                                              i === idx ? { ...x, symbol: sym } : x
+                                            )
                                           )
-                                        )
-                                      }
-                                    >
-                                      <SelectTrigger className="col-span-4 h-6 text-[11px]">
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {CAD_SYMBOL_OPTIONS.map((opt) => (
-                                          <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                                            {opt.label}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                    <Select
-                                      value={String(item.color)}
-                                      onValueChange={(v) =>
-                                        setCustomLegendItems((prev) =>
-                                          prev.map((x, i) =>
-                                            i === idx ? { ...x, color: Number(v) || 1 } : x
+                                        }
+                                      />
+                                    </div>
+                                    <div className="col-span-2">
+                                      <CadColorPickerButton
+                                        compact
+                                        value={item.color}
+                                        onChange={(col) =>
+                                          setCustomLegendItems((prev) =>
+                                            prev.map((x, i) =>
+                                              i === idx ? { ...x, color: col } : x
+                                            )
                                           )
-                                        )
-                                      }
-                                    >
-                                      <SelectTrigger className="col-span-2 h-6 text-[11px]">
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {CAD_COLOR_OPTIONS.map((opt) => (
-                                          <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                                            {opt.label}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
+                                        }
+                                      />
+                                    </div>
                                     <Button
                                       type="button"
                                       size="icon"

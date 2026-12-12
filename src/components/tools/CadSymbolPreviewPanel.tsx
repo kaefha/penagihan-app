@@ -12,6 +12,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import {
+  getCadStrokeDash,
+  renderCadPointGlyph,
+  resolveCadDarkBgColor,
+} from "./CadStylePickers";
+
 export interface PreviewLayerSpec {
   name: string;
   symbol: string;
@@ -34,129 +40,6 @@ interface CadSymbolPreviewPanelProps {
   roadThickness: number;
   roadColorHex: string;
   roadLineType: string;
-}
-
-function getStrokeDash(symbolOrType: string): string | undefined {
-  if (symbolOrType.includes("DASHED")) return "8 4";
-  if (symbolOrType.includes("DASHDOT")) return "10 4 2 4";
-  if (symbolOrType.includes("DOTTED")) return "2 4";
-  if (symbolOrType.includes("CENTER")) return "14 4 4 4";
-  if (symbolOrType.includes("HIDDEN")) return "5 3";
-  return undefined;
-}
-
-function renderPointGlyph(symbol: string, cx: number, cy: number, r: number, color: string) {
-  switch (symbol) {
-    case "SYM_NEW_POLE":
-    case "SYM_SOLID_DOT":
-      return <circle cx={cx} cy={cy} r={r} fill={color} stroke="#ffffff" strokeWidth={0.8} />;
-    case "SYM_EXISTING_POLE":
-      return (
-        <g>
-          <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={1.6} />
-          <circle cx={cx} cy={cy} r={r * 0.52} fill="none" stroke={color} strokeWidth={1.4} />
-        </g>
-      );
-    case "SYM_TIANG":
-      return (
-        <g stroke={color} strokeWidth={1.5} fill="none">
-          <circle cx={cx} cy={cy} r={r} />
-          <line x1={cx - r * 0.7} y1={cy - r * 0.7} x2={cx + r * 0.7} y2={cy + r * 0.7} />
-          <line x1={cx - r * 0.7} y1={cy + r * 0.7} x2={cx + r * 0.7} y2={cy - r * 0.7} />
-        </g>
-      );
-    case "SYM_ODP":
-      return (
-        <g>
-          <polygon
-            points={`${cx},${cy - r * 1.15} ${cx + r * 1.05},${cy + r * 0.85} ${cx - r * 1.05},${cy + r * 0.85}`}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.6}
-          />
-          <circle cx={cx} cy={cy + r * 0.25} r={r * 0.25} fill={color} />
-        </g>
-      );
-    case "SYM_ODC":
-    case "SYM_STO_OLT":
-      return (
-        <g>
-          <rect
-            x={cx - r}
-            y={cy - r * 0.85}
-            width={r * 2}
-            height={r * 1.7}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.6}
-          />
-          <line x1={cx - r} y1={cy - r * 0.85} x2={cx + r} y2={cy + r * 0.85} stroke={color} strokeWidth={1.2} />
-        </g>
-      );
-    case "SYM_HH":
-      return (
-        <g>
-          <rect
-            x={cx - r}
-            y={cy - r * 0.7}
-            width={r * 2}
-            height={r * 1.4}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.6}
-          />
-          <text
-            x={cx}
-            y={cy + r * 0.3}
-            textAnchor="middle"
-            fontSize={Math.max(7, r * 0.8)}
-            fill={color}
-            fontFamily="monospace"
-            fontWeight="bold"
-          >
-            HH
-          </text>
-        </g>
-      );
-    case "SYM_CLOSURE":
-      return (
-        <g>
-          <rect
-            x={cx - r * 1.1}
-            y={cy - r * 0.55}
-            width={r * 2.2}
-            height={r * 1.1}
-            rx={r * 0.45}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.6}
-          />
-          <circle cx={cx} cy={cy} r={r * 0.28} fill={color} />
-        </g>
-      );
-    case "SYM_OTB":
-    case "TOWER":
-      return (
-        <g stroke={color} strokeWidth={1.5} fill="none">
-          <polygon points={`${cx},${cy - r * 1.15} ${cx + r * 0.9},${cy + r} ${cx - r * 0.9},${cy + r}`} />
-          <line x1={cx - r * 0.55} y1={cy + r * 0.2} x2={cx + r * 0.55} y2={cy + r * 0.2} />
-        </g>
-      );
-    case "SYM_SLACK_SUPPORT":
-      return (
-        <g stroke={color} strokeWidth={1.6} fill="none">
-          <circle cx={cx} cy={cy} r={r * 0.9} />
-          <path d={`M ${cx - r * 0.6} ${cy} Q ${cx} ${cy - r * 0.7} ${cx + r * 0.6} ${cy}`} />
-        </g>
-      );
-    default:
-      return (
-        <g>
-          <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={1.6} />
-          <circle cx={cx} cy={cy} r={r * 0.3} fill={color} />
-        </g>
-      );
-  }
 }
 
 /**
@@ -278,18 +161,18 @@ export function CadSymbolPreviewPanel({
                 y1={108 - roadHalfPx}
                 x2="348"
                 y2={108 - roadHalfPx}
-                stroke={roadColorHex === "#1e293b" ? "#e2e8f0" : roadColorHex}
+                stroke={resolveCadDarkBgColor(roadColorHex)}
                 strokeWidth={roadWallPx}
-                strokeDasharray={getStrokeDash(roadLineType)}
+                strokeDasharray={getCadStrokeDash(roadLineType)}
               />
               <line
                 x1="12"
                 y1={108 + roadHalfPx}
                 x2="348"
                 y2={108 + roadHalfPx}
-                stroke={roadColorHex === "#1e293b" ? "#e2e8f0" : roadColorHex}
+                stroke={resolveCadDarkBgColor(roadColorHex)}
                 strokeWidth={roadWallPx}
-                strokeDasharray={getStrokeDash(roadLineType)}
+                strokeDasharray={getCadStrokeDash(roadLineType)}
               />
               <text x="16" y={108 + 3} fontSize="8" fill="#64748b" fontFamily="monospace">
                 JALAN ({roadWidth}m double-line)
@@ -302,9 +185,9 @@ export function CadSymbolPreviewPanel({
                 y1={108}
                 x2="348"
                 y2={108}
-                stroke={roadColorHex === "#1e293b" ? "#e2e8f0" : roadColorHex}
+                stroke={resolveCadDarkBgColor(roadColorHex)}
                 strokeWidth={Math.max(1, roadWallPx)}
-                strokeDasharray={getStrokeDash(roadLineType)}
+                strokeDasharray={getCadStrokeDash(roadLineType)}
               />
               <text x="16" y={103} fontSize="8" fill="#64748b" fontFamily="monospace">
                 JALAN (centerline)
@@ -318,19 +201,19 @@ export function CadSymbolPreviewPanel({
             y1="54"
             x2="210"
             y2="54"
-            stroke={activeColor === "#1e293b" ? "#f8fafc" : activeColor}
+            stroke={resolveCadDarkBgColor(activeColor)}
             strokeWidth={lineStrokePx}
-            strokeDasharray={getStrokeDash(activeSymbol)}
+            strokeDasharray={getCadStrokeDash(activeSymbol)}
           />
 
           {/* Preview Simbol Titik */}
           {!isLineOnly &&
-            renderPointGlyph(
+            renderCadPointGlyph(
               activeSymbol,
               58,
               54,
               symRadiusPx,
-              activeColor === "#1e293b" ? "#f8fafc" : activeColor
+              resolveCadDarkBgColor(activeColor)
             )}
 
           {/* Preview Teks Label (Nama, Koordinat, Deskripsi) */}

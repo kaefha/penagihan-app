@@ -1060,6 +1060,10 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
     layer_colors_opt: Dict[str, int] = options.get("layerColors", {}) or {}
     layer_line_widths: Dict[str, Any] = options.get("layerLineWidths", {}) or {}
     layer_symbol_scales: Dict[str, Any] = options.get("layerSymbolScales", {}) or {}
+    feature_symbols: Dict[str, str] = options.get("featureSymbols", {}) or {}
+    feature_colors: Dict[str, int] = options.get("featureColors", {}) or {}
+    feature_line_widths: Dict[str, Any] = options.get("featureLineWidths", {}) or {}
+    feature_symbol_scales: Dict[str, Any] = options.get("featureSymbolScales", {}) or {}
     template_config: Dict[str, Any] = options.get("templateConfig", {}) or {}
     target_format = options.get("format", "dwg").lower()
 
@@ -1300,12 +1304,16 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
             if lname not in doc.layers:
                 doc.layers.add(lname, color=chosen_color)
 
+        feat_id = str(feat.get("id") or "")
         coords = feat.get("coordinates", [])
         ftype = feat.get("type")
         fname = feat.get("name", "")
         fdesc = feat.get("description", "")
         if not coords:
             continue
+
+        feat_color_override = feature_colors.get(feat_id)
+        feat_symbol_override = feature_symbols.get(feat_id) or layer_symbols.get(raw_layer)
 
         utm_pts = [transformer.transform(lon, lat) for lat, lon in coords]
         for ux, uy in utm_pts:
@@ -1315,23 +1323,30 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
         if ftype == "Point":
             px, py = utm_pts[0]
             lat0, lon0 = coords[0]
-            override = layer_symbols.get(raw_layer)
             block_name = (
-                override
-                if override and (override.startswith("SYM_") or override == "TOWER")
+                feat_symbol_override
+                if feat_symbol_override
+                and (feat_symbol_override.startswith("SYM_") or feat_symbol_override == "TOWER")
                 else detect_point_block(raw_layer, fname, fdesc)
             )
             try:
-                custom_sc = float(layer_symbol_scales.get(raw_layer) or 0)
+                custom_sc = float(
+                    feature_symbol_scales.get(feat_id)
+                    or layer_symbol_scales.get(raw_layer)
+                    or 0
+                )
             except (TypeError, ValueError):
                 custom_sc = 0.0
             eff_base_scale = custom_sc if custom_sc > 0 else symbol_scale
             eff_scale = eff_base_scale * get_unit_symbol_scale(block_name)
-            msp.add_blockref(
-                block_name,
-                (px, py),
-                dxfattribs={"layer": lname, "xscale": eff_scale, "yscale": eff_scale},
-            )
+            blk_attribs: Dict[str, Any] = {
+                "layer": lname,
+                "xscale": eff_scale,
+                "yscale": eff_scale,
+            }
+            if feat_color_override is not None:
+                blk_attribs["color"] = int(feat_color_override)
+            msp.add_blockref(block_name, (px, py), dxfattribs=blk_attribs)
             label_lines: List[str] = []
             if include_point_names and fname:
                 label_lines.append(fname)
@@ -1348,7 +1363,7 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                     char_height=label_text_size,
                 )
         elif ftype == "LineString" and len(utm_pts) >= 2:
-            override = layer_symbols.get(raw_layer)
+            override = feat_symbol_override
             if override == "LINE_DASHED":
                 ltype, lwidth = "DASHED", 0.35
             elif override == "LINE_DASHDOT":
@@ -1364,15 +1379,23 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
             else:
                 ltype, lwidth = detect_line_style(raw_layer, fname, fdesc)
             try:
-                custom_lw = float(layer_line_widths.get(raw_layer) or 0)
+                custom_lw = float(
+                    feature_line_widths.get(feat_id)
+                    or layer_line_widths.get(raw_layer)
+                    or 0
+                )
             except (TypeError, ValueError):
                 custom_lw = 0.0
             if custom_lw > 0:
                 lwidth = custom_lw
-            msp.add_lwpolyline(
-                utm_pts,
-                dxfattribs={"layer": lname, "linetype": ltype, "const_width": lwidth},
-            )
+            line_attribs: Dict[str, Any] = {
+                "layer": lname,
+                "linetype": ltype,
+                "const_width": lwidth,
+            }
+            if feat_color_override is not None:
+                line_attribs["color"] = int(feat_color_override)
+            msp.add_lwpolyline(utm_pts, dxfattribs=line_attribs)
             label_lines = []
             if include_point_names and fname:
                 label_lines.append(fname)
@@ -1388,19 +1411,25 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                     char_height=label_text_size,
                 )
         elif ftype == "Polygon" and len(utm_pts) >= 3:
-            override = layer_symbols.get(raw_layer)
+            override = feat_symbol_override
             ltype = (
                 override.replace("LINE_", "")
                 if override and override.startswith("LINE_")
                 else "CONTINUOUS"
             )
             try:
-                custom_lw = float(layer_line_widths.get(raw_layer) or 0)
+                custom_lw = float(
+                    feature_line_widths.get(feat_id)
+                    or layer_line_widths.get(raw_layer)
+                    or 0
+                )
             except (TypeError, ValueError):
                 custom_lw = 0.0
             poly_attribs: Dict[str, Any] = {"layer": lname, "linetype": ltype}
             if custom_lw > 0:
                 poly_attribs["const_width"] = custom_lw
+            if feat_color_override is not None:
+                poly_attribs["color"] = int(feat_color_override)
             msp.add_lwpolyline(utm_pts, close=True, dxfattribs=poly_attribs)
             label_lines = []
             if include_point_names and fname:

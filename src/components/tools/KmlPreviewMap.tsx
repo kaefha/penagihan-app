@@ -126,6 +126,9 @@ interface KmlPreviewMapProps {
   layerSymbols?: Record<string, string>;
   layerLineWidths?: Record<string, string>;
   layerSymbolScales?: Record<string, string>;
+  featureSymbols?: Record<string, string>;
+  featureLineWidths?: Record<string, string>;
+  featureSymbolScales?: Record<string, string>;
   symbolScale?: number;
   labelTextSize?: number;
   includePointNames?: boolean;
@@ -149,6 +152,9 @@ export default function KmlPreviewMap({
   layerSymbols = {},
   layerLineWidths = {},
   layerSymbolScales = {},
+  featureSymbols = {},
+  featureLineWidths = {},
+  featureSymbolScales = {},
   symbolScale = 1,
   labelTextSize = 1.4,
   includePointNames = true,
@@ -375,9 +381,14 @@ export default function KmlPreviewMap({
 
       const popupHtml = buildFeaturePopupHtml(feat);
 
-      const symCode = layerSymbols[feat.layer] || "";
-      const customSymScale = Number(layerSymbolScales[feat.layer] || 0) || symbolScale || 1;
-      const customLineWidth = Number(layerLineWidths[feat.layer] || 0);
+      const symCode = featureSymbols[feat.id] || layerSymbols[feat.layer] || "";
+      const customSymScale =
+        Number(featureSymbolScales[feat.id] || layerSymbolScales[feat.layer] || 0) ||
+        symbolScale ||
+        1;
+      const customLineWidth = Number(
+        featureLineWidths[feat.id] || layerLineWidths[feat.layer] || 0
+      );
       const dashArray = symCode.includes("DASHED")
         ? "8, 5"
         : symCode.includes("DASHDOT")
@@ -476,6 +487,9 @@ export default function KmlPreviewMap({
     layerSymbols,
     layerLineWidths,
     layerSymbolScales,
+    featureSymbols,
+    featureLineWidths,
+    featureSymbolScales,
     symbolScale,
     labelTextSize,
     includePointNames,
