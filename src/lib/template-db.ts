@@ -24,6 +24,9 @@ export const ALLOWED_TEMPLATE_DOC_TYPES = new Set<TemplateDocType>([
   "baut",
   "perizinan-pu",
   "perizinan-desa",
+  "kontrak-mandor",
+  "pengajuan-upah",
+  "pengajuan-gudang",
 ]);
 
 export function sanitizeTemplateSegment(raw: string): string {

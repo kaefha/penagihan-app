@@ -75,6 +75,9 @@ const DOC_TYPE_LABELS: Record<TemplateDocType, string> = {
   baut: "BAUT",
   "perizinan-pu": "Perizinan PU",
   "perizinan-desa": "Perizinan Desa",
+  "kontrak-mandor": "Kontrak Mandor",
+  "pengajuan-upah": "Pengajuan Upah",
+  "pengajuan-gudang": "Pengajuan Gudang",
 };
 
 const SCOPE_LABELS: Record<CustomTokenScope, string> = {
@@ -190,6 +193,9 @@ export function TemplateManagementView() {
       baut: 3,
       "perizinan-pu": 4,
       "perizinan-desa": 5,
+      "kontrak-mandor": 6,
+      "pengajuan-upah": 7,
+      "pengajuan-gudang": 8,
     };
     return templates
       .filter((t) => docTypeFilter === "ALL" || t.docType === docTypeFilter)
@@ -451,6 +457,9 @@ export function TemplateManagementView() {
                 <SelectItem value="baut">BAUT</SelectItem>
                 <SelectItem value="perizinan-pu">Perizinan PU</SelectItem>
                 <SelectItem value="perizinan-desa">Perizinan Desa</SelectItem>
+                <SelectItem value="kontrak-mandor">Kontrak Pekerjaan Mandor</SelectItem>
+                <SelectItem value="pengajuan-upah">Kontrak Pengajuan Upah</SelectItem>
+                <SelectItem value="pengajuan-gudang">Kontrak Pengajuan Gudang</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -513,11 +522,22 @@ export function TemplateManagementView() {
               tplPage.setPage(1);
             }}
           >
-            <TabsList className="h-auto bg-muted/60 p-1">
+            <TabsList className="h-auto flex-wrap bg-muted/60 p-1">
               <TabsTrigger value="ALL" className="px-3 py-1 text-xs">
                 Semua ({templates.length})
               </TabsTrigger>
-              {(["ba-survei", "bact", "baut", "perizinan-pu", "perizinan-desa"] as const).map((dt) => (
+              {(
+                [
+                  "ba-survei",
+                  "bact",
+                  "baut",
+                  "perizinan-pu",
+                  "perizinan-desa",
+                  "kontrak-mandor",
+                  "pengajuan-upah",
+                  "pengajuan-gudang",
+                ] as const
+              ).map((dt) => (
                 <TabsTrigger key={dt} value={dt} className="px-3 py-1 text-xs">
                   {DOC_TYPE_LABELS[dt]} ({templates.filter((t) => t.docType === dt).length})
                 </TabsTrigger>

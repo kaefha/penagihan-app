@@ -23,13 +23,17 @@ export default function DashboardHomePage() {
               {group.items.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <Link key={item.href} href={item.href} className="group block">
-                    <Card className="h-full transition-colors hover:border-primary/50">
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="group block rounded-xl outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99]"
+                  >
+                    <Card className="h-full transition-all duration-200 group-hover:-translate-y-1 group-hover:bg-muted/40 group-hover:shadow-md group-hover:ring-primary/50 group-focus-visible:-translate-y-1 group-focus-visible:ring-primary/60">
                       <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-md bg-muted">
-                          <Icon className="h-4 w-4 text-foreground" />
+                        <div className="flex h-9 w-9 items-center justify-center rounded-md bg-muted text-foreground transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
+                          <Icon className="h-4 w-4" />
                         </div>
-                        <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                        <ArrowRight className="h-4 w-4 text-muted-foreground transition-all duration-200 group-hover:translate-x-1 group-hover:text-primary" />
                       </CardHeader>
                       <CardContent className="space-y-1">
                         <CardTitle className="text-base">{item.title}</CardTitle>

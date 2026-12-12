@@ -41,6 +41,7 @@ import type {
   MasterPersonel,
   MasterSuratPesanan,
   SurveyEvidenceSettings,
+  TemplateDocType,
 } from "@/types/opname";
 
 export type BaDocType =
@@ -2156,7 +2157,7 @@ export function buildBaTokenMapForLop({
   detail,
   customTokens,
 }: {
-  docType: BaDocType;
+  docType: TemplateDocType;
   db: AppDatabase;
   lop: MasterLop;
   detail: LopProjectDetail;
@@ -2166,9 +2167,15 @@ export function buildBaTokenMapForLop({
   const kontrak = resolveLopKontrak(db, lop, sp);
   const pm = db.personels.find((p) => p.id === lop.pmPersonelId) ?? null;
   const personelMap = new Map(db.personels.map((p) => [p.id, p]));
+  const safeDocType: BaDocType =
+    docType === "kontrak-mandor" ||
+    docType === "pengajuan-upah" ||
+    docType === "pengajuan-gudang"
+      ? "ba-survei"
+      : docType;
 
-  return buildTokenMap({
-    docType,
+  const baseMap = buildTokenMap({
+    docType: safeDocType,
     db,
     lop,
     sp,
@@ -2178,6 +2185,15 @@ export function buildBaTokenMapForLop({
     detail,
     customTokens,
   });
+
+  const mandor = db.mandors.find((m) => m.id === lop.mandorId) ?? null;
+  if (mandor) {
+    baseMap.nama_mandor = mandor.name || lop.subcon || "";
+    baseMap.no_ktp_mandor = mandor.noKtp || "";
+    baseMap.telp_email_mandor = mandor.noTelp || "";
+    baseMap.no_rek_mandor = mandor.noRek || "";
+  }
+  return baseMap;
 }
 
 /**

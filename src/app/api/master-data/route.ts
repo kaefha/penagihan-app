@@ -89,6 +89,15 @@ function normalizeDocReadiness(raw: unknown, fallback?: LopDocReadiness): LopDoc
   };
 }
 
+const ACTIVE_DOC_TYPES = new Set(["ba-survei", "bact", "baut", "perizinan-pu", "perizinan-desa"]);
+
+function normalizeActiveDocs(raw: unknown, fallback?: MasterLop["activeDocs"]): NonNullable<MasterLop["activeDocs"]> {
+  if (!Array.isArray(raw)) return fallback ?? [];
+  return Array.from(
+    new Set(raw.map((x) => String(x || "").trim()).filter((x) => ACTIVE_DOC_TYPES.has(x)))
+  ) as NonNullable<MasterLop["activeDocs"]>;
+}
+
 function buildLopRecord(
   id: string,
   item: Record<string, unknown>,
@@ -186,6 +195,7 @@ function buildLopRecord(
         : (existing?.verifAdmin ?? "menunggu"),
     signers,
     generatedDocs,
+    activeDocs: normalizeActiveDocs(item.activeDocs, existing?.activeDocs),
   };
 }
 

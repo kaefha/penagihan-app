@@ -228,6 +228,7 @@ export async function readDb(): Promise<AppDatabase> {
           verifAdmin: l.verifAdmin ?? "menunggu",
           signers: l.signers ?? {},
           generatedDocs: Array.isArray(l.generatedDocs) ? l.generatedDocs : [],
+          activeDocs: Array.isArray(l.activeDocs) ? l.activeDocs : [],
         };
       }),
       districts,

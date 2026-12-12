@@ -93,11 +93,21 @@ function SidebarProvider({
  return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open)
  }, [isMobile, setOpen, setOpenMobile])
 
- // Adds a keyboard shortcut to toggle the sidebar.
+ // Adds a keyboard shortcut to toggle the sidebar (ignored inside editable fields).
  React.useEffect(() => {
  const handleKeyDown = (event: KeyboardEvent) => {
+ const target = event.target as HTMLElement | null
+ const isEditable =
+ !!target &&
+ (target.tagName === "INPUT" ||
+ target.tagName === "TEXTAREA" ||
+ target.tagName === "SELECT" ||
+ target.isContentEditable ||
+ Boolean(target.closest("[contenteditable='true']")))
+ if (isEditable) return
+
  if (
- event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
+ event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT &&
  (event.metaKey || event.ctrlKey)
  ) {
  event.preventDefault()

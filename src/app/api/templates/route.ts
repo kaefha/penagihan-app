@@ -62,7 +62,7 @@ export async function POST(request: Request) {
 
       if (!ALLOWED_TEMPLATE_DOC_TYPES.has(docType)) {
         return NextResponse.json(
-          { error: "Jenis dokumen harus ba-survei, bact, atau baut." },
+          { error: "Jenis dokumen template tidak dikenali." },
           { status: 400 }
         );
       }

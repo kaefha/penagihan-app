@@ -41,6 +41,8 @@ export interface MasterLop {
   verifAdmin?: VerificationStageStatus;
   signers?: Record<string, string>;
   generatedDocs?: LopGeneratedDoc[];
+  /** Daftar jenis dokumen yang sudah ditambahkan (dibutuhkan) untuk LOP ini. */
+  activeDocs?: TemplateDocType[];
 }
 
 export interface MasterDesignator {
@@ -285,12 +287,89 @@ export interface LopProjectDetail {
   tokenOverrides?: Record<string, string>;
 }
 
+export type KontrakDocType =
+  | "kontrak-mandor"
+  | "pengajuan-upah"
+  | "pengajuan-gudang";
+
 export type TemplateDocType =
   | "ba-survei"
   | "bact"
   | "baut"
   | "perizinan-pu"
-  | "perizinan-desa";
+  | "perizinan-desa"
+  | KontrakDocType;
+
+export type KontrakSectionKind =
+  | "lop_list"
+  | "numbered_list"
+  | "alpha_list"
+  | "designator_table"
+  | "upah_designator_list"
+  | "support_cost_table"
+  | "gudang_detail"
+  | "text_block";
+
+export interface KontrakDesignatorRow {
+  id: string;
+  designator: string;
+  satuan: string;
+  hargaTif: number;
+  hargaMandor: number;
+}
+
+export interface KontrakSupportCostRow {
+  id: string;
+  uraian: string;
+  nilai: number;
+}
+
+export interface KontrakGudangDetail {
+  alamat: string;
+  googleMapsUrl: string;
+  fotoNote: string;
+  photoPaths: string[];
+}
+
+export interface KontrakSectionConfig {
+  id: string;
+  title: string;
+  enabled: boolean;
+  kind: KontrakSectionKind;
+  introParagraph?: string;
+  outroParagraph?: string;
+  items: string[];
+  adjustmentPercent?: number;
+  designatorRows?: KontrakDesignatorRow[];
+  supportRows?: KontrakSupportCostRow[];
+  gudangDetail?: KontrakGudangDetail;
+}
+
+export interface KontrakSignerItem {
+  header?: string;
+  name: string;
+  role: string;
+}
+
+export interface KontrakDocumentRecord {
+  id: string;
+  docType: KontrakDocType;
+  title: string;
+  mandorId?: string;
+  mandorName: string;
+  mandorKtp: string;
+  mandorTelpEmail: string;
+  mandorRek: string;
+  mandorAlamat: string;
+  ktpImagePath?: string;
+  introText: string;
+  closingText: string;
+  placeAndDate: string;
+  signers: KontrakSignerItem[];
+  sections: KontrakSectionConfig[];
+  createdAt: string;
+  updatedAt: string;
+}
 
 export type SurveyEvidenceSectionKey = "lingkungan" | "boq" | "otdr" | "kml";
 

@@ -101,6 +101,9 @@ const DOC_LABELS: Record<string, string> = {
   baut: "BAUT",
   "perizinan-pu": "Perizinan PU",
   "perizinan-desa": "Perizinan Desa",
+  "kontrak-mandor": "Kontrak Mandor",
+  "pengajuan-upah": "Pengajuan Upah",
+  "pengajuan-gudang": "Pengajuan Gudang",
 };
 
 const RECOMMENDED_TOKENS_BY_TYPE: Record<TemplateDocType, string[]> = {
@@ -198,6 +201,33 @@ const RECOMMENDED_TOKENS_BY_TYPE: Record<TemplateDocType, string[]> = {
     "tanggal_bact_text",
     "bulan_bact_text",
     "tahun_bact_text",
+  ],
+  "kontrak-mandor": [
+    "nama_mandor",
+    "no_ktp_mandor",
+    "telp_email_mandor",
+    "no_rek_mandor",
+    "alamat_mandor",
+    "daftar_lop",
+    "tanggal_kontrak",
+  ],
+  "pengajuan-upah": [
+    "nama_mandor",
+    "no_ktp_mandor",
+    "telp_email_mandor",
+    "no_rek_mandor",
+    "alamat_mandor",
+    "daftar_lop",
+    "tanggal_kontrak",
+  ],
+  "pengajuan-gudang": [
+    "nama_mandor",
+    "no_ktp_mandor",
+    "telp_email_mandor",
+    "no_rek_mandor",
+    "alamat_mandor",
+    "daftar_lop",
+    "tanggal_kontrak",
   ],
 };
 

@@ -1,7 +1,13 @@
 export interface SystemTokenGuideItem {
   token: string;
   description: string;
-  category: "Proyek & Kontrak" | "Lokasi (LOP)" | "BOQ & Nilai" | "Tanggal & PM" | "Perizinan PU";
+  category:
+    | "Proyek & Kontrak"
+    | "Lokasi (LOP)"
+    | "BOQ & Nilai"
+    | "Tanggal & PM"
+    | "Perizinan PU"
+    | "Kontrak Mandor";
 }
 
 export const SYSTEM_TOKEN_GUIDE: SystemTokenGuideItem[] = [
@@ -74,4 +80,11 @@ export const SYSTEM_TOKEN_GUIDE: SystemTokenGuideItem[] = [
   { token: "perusahaan_penerima_tugas", description: "Perusahaan penerima tugas (Surat Tugas)", category: "Perizinan PU" },
   { token: "alamat_penerima_tugas", description: "Alamat penerima tugas (Surat Tugas)", category: "Perizinan PU" },
   { token: "jabatan_ttd_penerima_tugas", description: "Jabatan pada blok tanda tangan penerima tugas", category: "Perizinan PU" },
+  { token: "nama_mandor", description: "Nama lengkap Mandor / Mitra Kerja", category: "Kontrak Mandor" },
+  { token: "no_ktp_mandor", description: "Nomor KTP Mandor", category: "Kontrak Mandor" },
+  { token: "telp_email_mandor", description: "No. Telp / Email Mandor", category: "Kontrak Mandor" },
+  { token: "no_rek_mandor", description: "Nomor Rekening & Bank Mandor", category: "Kontrak Mandor" },
+  { token: "alamat_mandor", description: "Alamat lengkap Mandor", category: "Kontrak Mandor" },
+  { token: "daftar_lop", description: "Daftar LOP yang disepakati dalam kontrak", category: "Kontrak Mandor" },
+  { token: "tanggal_kontrak", description: "Tempat & tanggal penandatanganan kontrak", category: "Kontrak Mandor" },
 ];

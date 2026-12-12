@@ -3,6 +3,8 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -405,7 +407,33 @@ function isRoadNearKmlFeatures(
   return false;
 }
 
+type KmlDwgToolMode = "kml-to-dwg" | "read-dwg";
+
+const KML_DWG_TOOL_OPTIONS: Array<{
+  id: KmlDwgToolMode;
+  title: string;
+  description: string;
+  icon: typeof MapIcon;
+}> = [
+  {
+    id: "kml-to-dwg",
+    title: "KML / KMZ → Preview → DWG",
+    description:
+      "Unggah file .kml / .kmz, preview peta & jaringan jalan sekitar, atur simbol dan layer CAD, lalu ekspor ke .dwg / .dxf.",
+    icon: MapIcon,
+  },
+  {
+    id: "read-dwg",
+    title: "DWG / DXF → Preview → KML",
+    description:
+      "Unggah file .dwg / .dxf untuk inspeksi layer, entitas teks, preview koordinat, serta ekspor balik ke file .kml.",
+    icon: Layers,
+  },
+];
+
 export default function KmlDwgToolsPage() {
+  const [activeTool, setActiveTool] = useState<KmlDwgToolMode | null>(null);
+
   // KML -> DWG State
   const [kmlFile, setKmlFile] = useState<File | null>(null);
   const [kmlFileName, setKmlFileName] = useState("hasil-kml");
@@ -1174,11 +1202,56 @@ export default function KmlDwgToolsPage() {
         </p>
       </div>
 
-      <Tabs defaultValue="kml-to-dwg" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="kml-to-dwg">KML / KMZ → Preview → DWG</TabsTrigger>
-          <TabsTrigger value="read-dwg">DWG / DXF → Preview → KML</TabsTrigger>
-        </TabsList>
+      {activeTool === null ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {KML_DWG_TOOL_OPTIONS.map((tool) => {
+            const Icon = tool.icon;
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                onClick={() => setActiveTool(tool.id)}
+                className="group block cursor-pointer rounded-xl text-left outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99]"
+              >
+                <Card className="h-full transition-all duration-200 group-hover:-translate-y-1 group-hover:bg-muted/40 group-hover:shadow-md group-hover:ring-primary/50 group-focus-visible:-translate-y-1 group-focus-visible:ring-primary/60">
+                  <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-md bg-muted text-foreground transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground transition-all duration-200 group-hover:translate-x-1 group-hover:text-primary" />
+                  </CardHeader>
+                  <CardContent className="space-y-1">
+                    <CardTitle className="text-base">{tool.title}</CardTitle>
+                    <CardDescription>{tool.description}</CardDescription>
+                  </CardContent>
+                </Card>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <Tabs
+          value={activeTool}
+          onValueChange={(value) => setActiveTool(value as KmlDwgToolMode)}
+          className="space-y-4"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setActiveTool(null)}
+            >
+              <ArrowLeft />
+              Kembali ke Pilihan
+            </Button>
+            <TabsList>
+              {KML_DWG_TOOL_OPTIONS.map((tool) => (
+                <TabsTrigger key={tool.id} value={tool.id}>
+                  {tool.title}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
 
         <TabsContent value="kml-to-dwg" className="space-y-4">
           <Card>
@@ -2653,7 +2726,8 @@ export default function KmlDwgToolsPage() {
             </div>
           )}
         </TabsContent>
-      </Tabs>
+        </Tabs>
+      )}
 
       {/* Pop-up Detail Loading KML & Jaringan Jalan */}
       <Dialog

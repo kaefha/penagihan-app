@@ -8,9 +8,13 @@ import {
   ClipboardCheck,
   Eye,
   FileCheck2,
+  FilePlus2,
   FileText,
   Loader2,
   MoreHorizontal,
+  Plus,
+  Search,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { BaDocType } from "@/lib/ba-docx-generator";
@@ -25,6 +29,16 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -125,12 +139,24 @@ function DocStatusBadge({ ready, subLabel }: { ready: boolean; subLabel?: string
   );
 }
 
+function NotCreatedMark() {
+  return (
+    <span className="text-xs text-muted-foreground" title="Dokumen belum dibuat untuk LOP ini">
+      —
+    </span>
+  );
+}
+
 /**
  * Halaman menu Dokumen: mode Status BA (ringkasan semua BA per LOP) atau mode Berita Acara terfokus per jenis BA.
  */
 export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) {
-  const { loading, data } = useMasterData();
+  const { loading, data, reload } = useMasterData();
   const [exportingRowId, setExportingRowId] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [addSearch, setAddSearch] = useState("");
+  const [addSelected, setAddSelected] = useState<string[]>([]);
+  const [savingDocs, setSavingDocs] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<{
     lopId: string;
     lopName: string;
@@ -138,38 +164,120 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
   } | null>(null);
 
   const enrichedRows = useMemo(() => {
-    return data.lops.map((l) => {
-      const sp = data.suratPesanans.find((s) => s.id === l.suratPesananId);
-      const bautDoc = (l.generatedDocs ?? []).find((d) => d.type === "BAUT");
-      const surveiReady = Boolean(l.docReadiness?.survei);
-      const bactReady = Boolean(l.docReadiness?.commissioning);
-      const bautReady = Boolean(l.docReadiness?.ujiTerima);
+    return data.lops
+      .map((l) => {
+        const sp = data.suratPesanans.find((s) => s.id === l.suratPesananId);
+        const bautDoc = (l.generatedDocs ?? []).find((d) => d.type === "BAUT");
+        const activeDocs = (l.activeDocs ?? []) as BaDocType[];
+        const surveiReady = Boolean(l.docReadiness?.survei);
+        const bactReady = Boolean(l.docReadiness?.commissioning);
+        const bautReady = Boolean(l.docReadiness?.ujiTerima);
 
-      return {
-        id: l.id,
-        name: l.name,
-        idIhld: l.idIhld ?? "",
-        noSp: sp?.noSp ?? "",
-        pekerjaanSp: sp?.pekerjaan ?? "",
-        verifWaspang: l.verifWaspang ?? "menunggu",
-        verifAdmin: l.verifAdmin ?? "menunggu",
-        surveiReady,
-        bactReady,
-        bautReady,
-        bautNote: bautDoc ? `${bautDoc.status} v${bautDoc.version}` : undefined,
-      };
-    });
-  }, [data.lops, data.suratPesanans]);
+        return {
+          id: l.id,
+          name: l.name,
+          idIhld: l.idIhld ?? "",
+          noSp: sp?.noSp ?? "",
+          pekerjaanSp: sp?.pekerjaan ?? "",
+          verifWaspang: l.verifWaspang ?? "menunggu",
+          verifAdmin: l.verifAdmin ?? "menunggu",
+          activeDocs,
+          hasSurvei: activeDocs.includes("ba-survei"),
+          hasBact: activeDocs.includes("bact"),
+          hasBaut: activeDocs.includes("baut"),
+          surveiReady,
+          bactReady,
+          bautReady,
+          bautNote: bautDoc ? `${bautDoc.status} v${bautDoc.version}` : undefined,
+        };
+      })
+      .filter((r) =>
+        focusType
+          ? r.activeDocs.includes(focusType)
+          : r.hasSurvei || r.hasBact || r.hasBaut
+      );
+  }, [data.lops, data.suratPesanans, focusType]);
 
   const statusSummary = useMemo(() => {
     const total = enrichedRows.length;
     return {
       total,
-      survei: enrichedRows.filter((r) => r.surveiReady).length,
-      bact: enrichedRows.filter((r) => r.bactReady).length,
-      baut: enrichedRows.filter((r) => r.bautReady).length,
+      survei: enrichedRows.filter((r) => r.hasSurvei && r.surveiReady).length,
+      bact: enrichedRows.filter((r) => r.hasBact && r.bactReady).length,
+      baut: enrichedRows.filter((r) => r.hasBaut && r.bautReady).length,
+      surveiActive: enrichedRows.filter((r) => r.hasSurvei).length,
+      bactActive: enrichedRows.filter((r) => r.hasBact).length,
+      bautActive: enrichedRows.filter((r) => r.hasBaut).length,
     };
   }, [enrichedRows]);
+
+  /** LOP yang belum memiliki dokumen fokus (kandidat untuk ditambahkan). */
+  const addCandidates = useMemo(() => {
+    if (!focusType) return [];
+    const q = addSearch.trim().toLowerCase();
+    return data.lops
+      .filter((l) => !(l.activeDocs ?? []).includes(focusType))
+      .filter((l) =>
+        q ? `${l.id} ${l.name} ${l.idIhld ?? ""}`.toLowerCase().includes(q) : true
+      );
+  }, [data.lops, focusType, addSearch]);
+
+  async function putActiveDocs(lopId: string, nextDocs: BaDocType[]) {
+    const res = await fetch("/api/master-data", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entity: "lops", item: { id: lopId, activeDocs: nextDocs } }),
+    });
+    if (!res.ok) {
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(j.error || "Gagal memperbarui dokumen LOP.");
+    }
+  }
+
+  async function handleAddDocs() {
+    if (!focusType || addSelected.length === 0) return;
+    setSavingDocs(true);
+    try {
+      for (const lopId of addSelected) {
+        const lop = data.lops.find((l) => l.id === lopId);
+        const current = (lop?.activeDocs ?? []) as BaDocType[];
+        await putActiveDocs(lopId, Array.from(new Set([...current, focusType])));
+      }
+      toast.success(
+        `${addSelected.length} LOP ditambahkan ke ${BA_LABELS[focusType]}.`
+      );
+      setAddOpen(false);
+      setAddSelected([]);
+      setAddSearch("");
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menambahkan LOP.");
+    } finally {
+      setSavingDocs(false);
+    }
+  }
+
+  async function handleRemoveDoc(lopId: string, lopName: string, docType: BaDocType) {
+    if (
+      !window.confirm(
+        `Hapus ${BA_LABELS[docType]} dari LOP "${lopName}"? Data LOP & evidence tidak ikut terhapus.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const lop = data.lops.find((l) => l.id === lopId);
+      const current = (lop?.activeDocs ?? []) as BaDocType[];
+      await putActiveDocs(
+        lopId,
+        current.filter((d) => d !== docType)
+      );
+      toast.success(`${BA_LABELS[docType]} untuk ${lopName} dihapus dari daftar.`);
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menghapus dokumen.");
+    }
+  }
 
   const table = useTableSortFilter<
     (typeof enrichedRows)[number],
@@ -252,6 +360,20 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {activeConfig && focusType && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setAddSelected([]);
+                setAddSearch("");
+                setAddOpen(true);
+              }}
+            >
+              <Plus />
+              Tambah LOP
+            </Button>
+          )}
           {activeConfig && (
             <Link
               href="/dokumen/status"
@@ -275,7 +397,7 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
             <CardContent className="space-y-1">
               <p className="text-xs text-muted-foreground">Total LOP</p>
               <p className="text-xl font-semibold tabular-nums">{statusSummary.total}</p>
-              <p className="text-[11px] text-muted-foreground">Lokasi proyek terdaftar</p>
+              <p className="text-[11px] text-muted-foreground">LOP yang sudah memiliki dokumen BA</p>
             </CardContent>
           </Card>
           {(["ba-survei", "bact", "baut"] as const).map((type) => {
@@ -286,6 +408,12 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
                 : type === "bact"
                   ? statusSummary.bact
                   : statusSummary.baut;
+            const activeCount =
+              type === "ba-survei"
+                ? statusSummary.surveiActive
+                : type === "bact"
+                  ? statusSummary.bactActive
+                  : statusSummary.bautActive;
             return (
               <Card key={type}>
                 <CardContent className="space-y-1">
@@ -296,9 +424,9 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
                     </Link>
                   </div>
                   <p className="text-xl font-semibold tabular-nums">
-                    {readyCount} / {statusSummary.total}
+                    {readyCount} / {activeCount}
                   </p>
-                  <p className="text-[11px] text-muted-foreground">{cfg.title}</p>
+                  <p className="text-[11px] text-muted-foreground">{cfg.title} (siap / dibuat)</p>
                 </CardContent>
               </Card>
             );
@@ -312,8 +440,8 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
           <h2 className="text-base font-medium">Daftar LOP</h2>
           <p className="text-sm text-muted-foreground">
             {activeConfig
-              ? `Klik Preview atau Export .docx untuk mengunduh ${activeConfig.shortLabel} lokasi terkait.`
-              : "Klik ikon titik tiga pada baris LOP untuk mengekspor BA Survei, BACT, atau BAUT."}
+              ? `Hanya LOP yang sudah ditambahkan ke ${activeConfig.shortLabel} yang tampil. Klik "Tambah LOP" untuk menambahkan.`
+              : "Hanya LOP yang sudah dibuatkan dokumen BA yang tampil. Tanda — berarti dokumen belum dibuat."}
           </p>
         </div>
 
@@ -465,21 +593,45 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
                               )}
                               Export .docx
                             </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-destructive hover:text-destructive"
+                              disabled={isExporting}
+                              aria-label={`Hapus ${activeConfig.shortLabel} dari ${row.name}`}
+                              title={`Hapus ${activeConfig.shortLabel} dari daftar`}
+                              onClick={() => void handleRemoveDoc(row.id, row.name, focusType)}
+                            >
+                              <Trash2 />
+                            </Button>
                           </div>
                         </TableCell>
                       </>
                     ) : (
                       <>
                         <TableCell>
-                          <DocStatusBadge ready={row.surveiReady} />
+                          {row.hasSurvei ? (
+                            <DocStatusBadge ready={row.surveiReady} />
+                          ) : (
+                            <NotCreatedMark />
+                          )}
                         </TableCell>
 
                         <TableCell>
-                          <DocStatusBadge ready={row.bactReady} />
+                          {row.hasBact ? (
+                            <DocStatusBadge ready={row.bactReady} />
+                          ) : (
+                            <NotCreatedMark />
+                          )}
                         </TableCell>
 
                         <TableCell>
-                          <DocStatusBadge ready={row.bautReady} subLabel={row.bautNote} />
+                          {row.hasBaut ? (
+                            <DocStatusBadge ready={row.bautReady} subLabel={row.bautNote} />
+                          ) : (
+                            <NotCreatedMark />
+                          )}
                         </TableCell>
 
                         <TableCell className="text-right">
@@ -502,43 +654,55 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
                               )}
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
-                              <DropdownMenuItem
-                                onClick={() => handleOpenPreview(row.id, row.name, "ba-survei")}
-                              >
-                                <Eye />
-                                <span>Preview BA Survei</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleOpenPreview(row.id, row.name, "bact")}
-                              >
-                                <Eye />
-                                <span>Preview BACT</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleOpenPreview(row.id, row.name, "baut")}
-                              >
-                                <Eye />
-                                <span>Preview BAUT</span>
-                              </DropdownMenuItem>
+                              {row.hasSurvei && (
+                                <DropdownMenuItem
+                                  onClick={() => handleOpenPreview(row.id, row.name, "ba-survei")}
+                                >
+                                  <Eye />
+                                  <span>Preview BA Survei</span>
+                                </DropdownMenuItem>
+                              )}
+                              {row.hasBact && (
+                                <DropdownMenuItem
+                                  onClick={() => handleOpenPreview(row.id, row.name, "bact")}
+                                >
+                                  <Eye />
+                                  <span>Preview BACT</span>
+                                </DropdownMenuItem>
+                              )}
+                              {row.hasBaut && (
+                                <DropdownMenuItem
+                                  onClick={() => handleOpenPreview(row.id, row.name, "baut")}
+                                >
+                                  <Eye />
+                                  <span>Preview BAUT</span>
+                                </DropdownMenuItem>
+                              )}
                               <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                onClick={() => void handleExportDocx(row.id, row.name, "ba-survei")}
-                              >
-                                <FileText />
-                                <span>Export BA Survei (.docx)</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => void handleExportDocx(row.id, row.name, "bact")}
-                              >
-                                <ClipboardCheck />
-                                <span>Export BACT (.docx)</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => void handleExportDocx(row.id, row.name, "baut")}
-                              >
-                                <FileCheck2 />
-                                <span>Export BAUT (.docx)</span>
-                              </DropdownMenuItem>
+                              {row.hasSurvei && (
+                                <DropdownMenuItem
+                                  onClick={() => void handleExportDocx(row.id, row.name, "ba-survei")}
+                                >
+                                  <FileText />
+                                  <span>Export BA Survei (.docx)</span>
+                                </DropdownMenuItem>
+                              )}
+                              {row.hasBact && (
+                                <DropdownMenuItem
+                                  onClick={() => void handleExportDocx(row.id, row.name, "bact")}
+                                >
+                                  <ClipboardCheck />
+                                  <span>Export BACT (.docx)</span>
+                                </DropdownMenuItem>
+                              )}
+                              {row.hasBaut && (
+                                <DropdownMenuItem
+                                  onClick={() => void handleExportDocx(row.id, row.name, "baut")}
+                                >
+                                  <FileCheck2 />
+                                  <span>Export BAUT (.docx)</span>
+                                </DropdownMenuItem>
+                              )}
                               <DropdownMenuSeparator />
                               <DropdownMenuItem render={<Link href={`/lop/${row.id}`} />}>
                                 <Eye />
@@ -554,8 +718,30 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={activeConfig ? 5 : 6} className="h-24 text-center text-muted-foreground">
-                  Tidak ada data LOP yang cocok.
+                <TableCell colSpan={activeConfig ? 5 : 6} className="h-32 text-center text-muted-foreground">
+                  {enrichedRows.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 py-4">
+                      <FilePlus2 className="h-6 w-6 text-muted-foreground/70" />
+                      <p className="text-sm font-medium text-foreground">
+                        {activeConfig
+                          ? `Belum ada LOP yang dibuatkan ${activeConfig.shortLabel}.`
+                          : "Belum ada LOP yang dibuatkan dokumen BA."}
+                      </p>
+                      <p className="text-xs">
+                        {activeConfig
+                          ? "Klik \"Tambah LOP\" untuk memilih LOP yang membutuhkan dokumen ini."
+                          : "Tambahkan LOP dari menu BA Survei, BACT, atau BAUT."}
+                      </p>
+                      {activeConfig && focusType && (
+                        <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+                          <Plus />
+                          Tambah LOP
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    "Tidak ada data LOP yang cocok."
+                  )}
                 </TableCell>
               </TableRow>
             )}
@@ -563,6 +749,84 @@ export function DokumenManagementView({ focusType }: { focusType?: BaDocType }) 
         </Table>
         <TablePagination {...table.paginationProps} />
       </div>
+
+      {focusType && activeConfig && (
+        <Dialog open={addOpen} onOpenChange={(o) => !savingDocs && setAddOpen(o)}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Tambah LOP ke {activeConfig.shortLabel}</DialogTitle>
+              <DialogDescription>
+                Pilih LOP (yang sudah terdaftar) yang membutuhkan dokumen {activeConfig.shortLabel}.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={addSearch}
+                  onChange={(e) => setAddSearch(e.target.value)}
+                  placeholder="Cari ID / nama LOP..."
+                  className="pl-9"
+                />
+              </div>
+
+              <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border p-1.5">
+                {addCandidates.length > 0 ? (
+                  addCandidates.map((l) => {
+                    const checked = addSelected.includes(l.id);
+                    return (
+                      <label
+                        key={l.id}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-muted/60"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(v) =>
+                            setAddSelected((prev) =>
+                              v ? [...prev, l.id] : prev.filter((x) => x !== l.id)
+                            )
+                          }
+                        />
+                        <span className="min-w-0 flex-1 truncate">{l.name}</span>
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                          {l.id}
+                        </span>
+                      </label>
+                    );
+                  })
+                ) : (
+                  <p className="py-6 text-center text-xs text-muted-foreground">
+                    {data.lops.length === 0
+                      ? "Belum ada LOP terdaftar. Tambahkan LOP terlebih dahulu."
+                      : "Semua LOP sudah ditambahkan atau tidak ada yang cocok."}
+                  </p>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">{addSelected.length} LOP dipilih</p>
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={savingDocs}
+                onClick={() => setAddOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                disabled={savingDocs || addSelected.length === 0}
+                onClick={() => void handleAddDocs()}
+              >
+                {savingDocs ? <Loader2 className="animate-spin" /> : <Plus />}
+                Tambahkan
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <DocxPreviewDialog
         open={Boolean(previewTarget)}

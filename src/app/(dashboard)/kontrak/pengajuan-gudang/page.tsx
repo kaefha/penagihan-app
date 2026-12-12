@@ -1,10 +1,5 @@
-import { ModulePlaceholder } from "@/components/layout/ModulePlaceholder";
+import { KontrakBuilderView } from "@/components/kontrak/KontrakBuilderView";
 
 export default function KontrakPengajuanGudangPage() {
-  return (
-    <ModulePlaceholder
-      title="Kontrak Pengajuan Gudang Mandor"
-      description="Pembuatan draft kontrak pengajuan gudang mandor."
-    />
-  );
+  return <KontrakBuilderView docType="pengajuan-gudang" />;
 }
