@@ -649,6 +649,7 @@ export function LopDetailView({ lopId }: { lopId: string }) {
             lopId={lop.id}
             lopName={lop.name}
             kontrak={kontrak}
+            kontraks={data.kontraks}
             designators={data.designators}
             detail={detail}
             onSaveDetailPatch={saveDetailPatch}
@@ -737,6 +738,9 @@ export function LopDetailView({ lopId }: { lopId: string }) {
             lopId={lop.id}
             lopName={lop.name}
             kontrak={kontrak}
+            kontraks={data.kontraks}
+            boqKontrakId={detail.boqKontrakId}
+            onChangeBoqKontrakId={(nextId) => void saveDetailPatch({ boqKontrakId: nextId })}
             designators={data.designators}
             boqRows={detail.boqRows}
             boqAttachments={detail.boqAttachments}

@@ -121,6 +121,16 @@ interface KmlPreviewMapProps {
   onViewportChange?: (bounds: LatLonBounds) => void;
   focusedFeature?: KmlFeature | null;
   onSelectFeature?: (feature: KmlFeature) => void;
+  roadStyle?: "centerline" | "double-line";
+  roadWidth?: number;
+  layerSymbols?: Record<string, string>;
+  layerLineWidths?: Record<string, string>;
+  layerSymbolScales?: Record<string, string>;
+  symbolScale?: number;
+  labelTextSize?: number;
+  includePointNames?: boolean;
+  includePointCoords?: boolean;
+  showMapLabels?: boolean;
 }
 
 export default function KmlPreviewMap({
@@ -134,6 +144,16 @@ export default function KmlPreviewMap({
   onViewportChange,
   focusedFeature = null,
   onSelectFeature,
+  roadStyle = "centerline",
+  roadWidth = 6,
+  layerSymbols = {},
+  layerLineWidths = {},
+  layerSymbolScales = {},
+  symbolScale = 1,
+  labelTextSize = 1.4,
+  includePointNames = true,
+  includePointCoords = true,
+  showMapLabels = false,
 }: KmlPreviewMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -163,6 +183,7 @@ export default function KmlPreviewMap({
     const map = L.map(containerRef.current, {
       center: [-2.5, 118.0],
       zoom: 5,
+      preferCanvas: true,
     });
     const overlay = L.layerGroup().addTo(map);
 
@@ -314,15 +335,32 @@ export default function KmlPreviewMap({
             ? 3
             : 2;
 
-      L.polyline(road.coordinates, {
-        color,
-        weight,
-        opacity: 0.9,
-      })
-        .bindPopup(
-          `<div class="text-xs"><strong>${escapeHtml(road.name)}</strong><br/>Tipe: ${escapeHtml(road.highway)}</div>`
-        )
-        .addTo(overlay);
+      const popupHtml = `<div class="text-xs"><strong>${escapeHtml(road.name)}</strong><br/>Tipe: ${escapeHtml(road.highway)}</div>`;
+      if (roadStyle === "double-line" && !isWaterway) {
+        const outerWeight = Math.min(12, Math.max(weight + 4, roadWidth * 0.9));
+        L.polyline(road.coordinates, {
+          color,
+          weight: outerWeight,
+          opacity: 0.85,
+        })
+          .bindPopup(popupHtml)
+          .addTo(overlay);
+        L.polyline(road.coordinates, {
+          color: "#f8fafc",
+          weight: Math.max(1.5, outerWeight - 3),
+          opacity: 0.95,
+        })
+          .bindPopup(popupHtml)
+          .addTo(overlay);
+      } else {
+        L.polyline(road.coordinates, {
+          color,
+          weight,
+          opacity: 0.9,
+        })
+          .bindPopup(popupHtml)
+          .addTo(overlay);
+      }
     }
 
     const layerColorMap = new Map<string, string>();
@@ -337,47 +375,78 @@ export default function KmlPreviewMap({
 
       const popupHtml = buildFeaturePopupHtml(feat);
 
+      const symCode = layerSymbols[feat.layer] || "";
+      const customSymScale = Number(layerSymbolScales[feat.layer] || 0) || symbolScale || 1;
+      const customLineWidth = Number(layerLineWidths[feat.layer] || 0);
+      const dashArray = symCode.includes("DASHED")
+        ? "8, 5"
+        : symCode.includes("DASHDOT")
+          ? "10, 4, 2, 4"
+          : symCode.includes("DOTTED")
+            ? "2, 5"
+            : symCode.includes("HIDDEN")
+              ? "5, 4"
+              : undefined;
+
+      const labelParts: string[] = [];
+      if (showMapLabels) {
+        if (includePointNames && feat.name) labelParts.push(escapeHtml(feat.name));
+        if (feat.type === "Point" && feat.coordinates[0] && includePointCoords) {
+          labelParts.push(`${feat.coordinates[0][0].toFixed(5)}, ${feat.coordinates[0][1].toFixed(5)}`);
+        }
+      }
+      const tooltipHtml = labelParts.length > 0 ? labelParts.join("<br/>") : "";
+      const tipFontPx = Math.max(8, Math.min(18, Math.round(7 + labelTextSize * 2.2)));
+
       if (feat.type === "Point" && feat.coordinates[0]) {
         const [lat, lon] = feat.coordinates[0];
-        if (feat.iconUrl) {
-          L.marker([lat, lon], {
-            icon: L.icon({
-              iconUrl: feat.iconUrl,
-              iconSize: [24, 24],
-              iconAnchor: [12, 24],
-              popupAnchor: [0, -24],
-            }),
-          })
-            .bindPopup(popupHtml)
-            .on("click", () => onSelectFeatureRef.current?.(feat))
-            .addTo(overlay);
-        } else {
-          L.circleMarker([lat, lon], {
-            radius: 6,
-            color: "#ffffff",
-            weight: 2,
-            fillColor: color,
-            fillOpacity: 0.95,
-          })
-            .bindPopup(popupHtml)
-            .on("click", () => onSelectFeatureRef.current?.(feat))
-            .addTo(overlay);
+        const marker = feat.iconUrl
+          ? L.marker([lat, lon], {
+              icon: L.icon({
+                iconUrl: feat.iconUrl,
+                iconSize: [24, 24],
+                iconAnchor: [12, 24],
+                popupAnchor: [0, -24],
+              }),
+            })
+          : L.circleMarker([lat, lon], {
+              radius: Math.max(4, Math.min(14, Math.round(4 + customSymScale * 2))),
+              color: "#ffffff",
+              weight: 2,
+              fillColor: color,
+              fillOpacity: 0.95,
+            });
+        marker.bindPopup(popupHtml).on("click", () => onSelectFeatureRef.current?.(feat));
+        if (tooltipHtml) {
+          marker.bindTooltip(
+            `<span style="font-size:${tipFontPx}px;line-height:1.15">${tooltipHtml}</span>`,
+            { permanent: true, direction: "right", offset: [6, 0], opacity: 0.9 }
+          );
         }
+        marker.addTo(overlay);
       } else if (feat.type === "LineString" && feat.coordinates.length >= 2) {
-        L.polyline(feat.coordinates, {
+        const line = L.polyline(feat.coordinates, {
           color,
-          weight: 3.5,
+          weight: customLineWidth > 0 ? Math.max(2, Math.min(10, customLineWidth * 6)) : 3.5,
           opacity: 0.95,
+          dashArray,
         })
           .bindPopup(popupHtml)
-          .on("click", () => onSelectFeatureRef.current?.(feat))
-          .addTo(overlay);
+          .on("click", () => onSelectFeatureRef.current?.(feat));
+        if (tooltipHtml) {
+          line.bindTooltip(
+            `<span style="font-size:${tipFontPx}px">${tooltipHtml}</span>`,
+            { permanent: true, direction: "center", opacity: 0.85 }
+          );
+        }
+        line.addTo(overlay);
       } else if (feat.type === "Polygon" && feat.coordinates.length >= 3) {
         L.polygon(feat.coordinates, {
           color,
-          weight: 2,
+          weight: customLineWidth > 0 ? Math.max(1.5, Math.min(8, customLineWidth * 5)) : 2,
           fillColor: color,
           fillOpacity: 0.2,
+          dashArray,
         })
           .bindPopup(popupHtml)
           .on("click", () => onSelectFeatureRef.current?.(feat))
@@ -398,7 +467,21 @@ export default function KmlPreviewMap({
         );
       }
     }
-  }, [features, roads, bounds]);
+  }, [
+    features,
+    roads,
+    bounds,
+    roadStyle,
+    roadWidth,
+    layerSymbols,
+    layerLineWidths,
+    layerSymbolScales,
+    symbolScale,
+    labelTextSize,
+    includePointNames,
+    includePointCoords,
+    showMapLabels,
+  ]);
 
   useEffect(() => {
     const map = mapRef.current;

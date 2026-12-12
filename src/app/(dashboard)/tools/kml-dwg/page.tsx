@@ -1,16 +1,22 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  CheckCircle2,
+  ChevronDown,
+  Clock,
   Download,
   FileUp,
   Layers,
   Loader2,
   Map as MapIcon,
+  PanelRightClose,
+  PanelRightOpen,
   Route,
   Scan,
   SquareDashedMousePointer,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +26,10 @@ import {
   TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
+import {
+  CadSymbolPreviewPanel,
+  type PreviewLayerSpec,
+} from "@/components/tools/CadSymbolPreviewPanel";
 import { KmlLayerTree } from "@/components/tools/KmlLayerTree";
 import type { LatLonBounds, MapStyleMode } from "@/components/tools/KmlPreviewMap";
 import type { DwgReadResult, KmlFeature, KmlParseResult } from "@/types/cad";
@@ -27,6 +37,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -87,19 +109,32 @@ const CAD_SYMBOL_OPTIONS = [
   { value: "LINE_CONTINUOUS", label: "Garis: Penuh / Kabel (───)" },
   { value: "LINE_DASHED", label: "Garis: Putus / Galian (- - -)" },
   { value: "LINE_DASHDOT", label: "Garis: Rencana (_ . _)" },
+  { value: "LINE_DOTTED", label: "Garis: Titik-Titik (. . .)" },
+  { value: "LINE_CENTER", label: "Garis: Center (─── - ───)" },
+  { value: "LINE_HIDDEN", label: "Garis: Hidden (-- -- --)" },
 ];
 
 const CAD_COLOR_OPTIONS = [
-  { value: "1", label: "Merah (1)" },
-  { value: "2", label: "Kuning (2)" },
-  { value: "3", label: "Hijau (3)" },
-  { value: "4", label: "Cyan (4)" },
-  { value: "5", label: "Biru (5)" },
-  { value: "6", label: "Magenta (6)" },
-  { value: "7", label: "Putih (7)" },
-  { value: "30", label: "Oranye (30)" },
-  { value: "8", label: "Abu-abu (8)" },
+  { value: "1", label: "Merah (1)", hex: "#ef4444" },
+  { value: "2", label: "Kuning (2)", hex: "#eab308" },
+  { value: "3", label: "Hijau (3)", hex: "#22c55e" },
+  { value: "4", label: "Cyan (4)", hex: "#06b6d4" },
+  { value: "5", label: "Biru (5)", hex: "#3b82f6" },
+  { value: "6", label: "Magenta (6)", hex: "#d946ef" },
+  { value: "7", label: "Putih / Hitam (7)", hex: "#1e293b" },
+  { value: "8", label: "Abu-abu (8)", hex: "#64748b" },
+  { value: "9", label: "Abu Muda (9)", hex: "#94a3b8" },
+  { value: "30", label: "Oranye (30)", hex: "#f97316" },
+  { value: "92", label: "Hijau Muda (92)", hex: "#4ade80" },
+  { value: "140", label: "Biru Muda (140)", hex: "#38bdf8" },
+  { value: "210", label: "Ungu (210)", hex: "#a855f7" },
+  { value: "34", label: "Coklat (34)", hex: "#a16207" },
+  { value: "230", label: "Pink (230)", hex: "#ec4899" },
 ];
+
+const ACI_TO_HEX: Record<number, string> = Object.fromEntries(
+  CAD_COLOR_OPTIONS.map((c) => [Number(c.value), c.hex])
+);
 
 const DEFAULT_LAYER_COLOR_CYCLE = [1, 6, 4, 2, 5, 3, 30];
 
@@ -249,6 +284,18 @@ function segmentToSegmentDistMeters(
   );
 }
 
+function isPointInPolygonXY(px: number, py: number, poly: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    const intersect =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 function isRoadNearKmlFeatures(
   roadCoords: [number, number][],
   features: KmlFeature[],
@@ -299,6 +346,10 @@ function isRoadNearKmlFeatures(
 
     if (featXY.length === 1) {
       const [px, py] = featXY[0];
+      if (roadXY.length === 1) {
+        if (Math.hypot(px - roadXY[0][0], py - roadXY[0][1]) <= maxDistMeters) return true;
+        continue;
+      }
       for (let i = 0; i < roadXY.length - 1; i++) {
         if (
           pointToSegmentDistMeters(
@@ -314,8 +365,16 @@ function isRoadNearKmlFeatures(
         }
       }
     } else {
+      // Jika komponen KML berupa poligon, jalan yang berada di dalam area poligon juga tercakup
+      if (feat.type === "Polygon" && featXY.length >= 3) {
+        for (const [rx, ry] of roadXY) {
+          if (isPointInPolygonXY(rx, ry, featXY)) return true;
+        }
+      }
+      const segCount = feat.type === "Polygon" ? featXY.length : featXY.length - 1;
       for (let i = 0; i < roadXY.length - 1; i++) {
-        for (let j = 0; j < featXY.length - 1; j++) {
+        for (let j = 0; j < segCount; j++) {
+          const nextJ = (j + 1) % featXY.length;
           if (
             segmentToSegmentDistMeters(
               roadXY[i][0],
@@ -324,8 +383,8 @@ function isRoadNearKmlFeatures(
               roadXY[i + 1][1],
               featXY[j][0],
               featXY[j][1],
-              featXY[j + 1][0],
-              featXY[j + 1][1]
+              featXY[nextJ][0],
+              featXY[nextJ][1]
             ) <= maxDistMeters
           ) {
             return true;
@@ -345,6 +404,34 @@ export default function KmlDwgToolsPage() {
   const [bufferMeters, setBufferMeters] = useState("150");
   const [parsingKml, setParsingKml] = useState(false);
   const [loadingRoads, setLoadingRoads] = useState(false);
+  const [kmlLoadModal, setKmlLoadModal] = useState<{
+    open: boolean;
+    title: string;
+    subtitle: string;
+    elapsedSec: number;
+    steps: Array<{
+      label: string;
+      detail: string;
+      status: "pending" | "active" | "done" | "skipped" | "error";
+    }>;
+  }>({
+    open: false,
+    title: "",
+    subtitle: "",
+    elapsedSec: 0,
+    steps: [],
+  });
+
+  useEffect(() => {
+    if (!kmlLoadModal.open) return;
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setKmlLoadModal((prev) =>
+        prev.open ? { ...prev, elapsedSec: (Date.now() - startedAt) / 1000 } : prev
+      );
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [kmlLoadModal.open]);
   const [exportingCad, setExportingCad] = useState(false);
   const [kmlData, setKmlData] = useState<KmlParseResult | null>(null);
   const [selectedFeatureIds, setSelectedFeatureIds] = useState<Record<string, boolean>>({});
@@ -355,7 +442,8 @@ export default function KmlDwgToolsPage() {
     local: true,
     waterway: true,
   });
-  const [includeCoordLabels, setIncludeCoordLabels] = useState(true);
+  const [includePointNames, setIncludePointNames] = useState(true);
+  const [includePointCoords, setIncludePointCoords] = useState(true);
   const [includeDescLabels, setIncludeDescLabels] = useState(true);
   const [includeRoadLabels, setIncludeRoadLabels] = useState(true);
   const [includeFrame, setIncludeFrame] = useState(false);
@@ -365,9 +453,42 @@ export default function KmlDwgToolsPage() {
   const [roadStyle, setRoadStyle] = useState<"centerline" | "double-line">("centerline");
   const [roadWidth, setRoadWidth] = useState("6");
   const [roadThickness, setRoadThickness] = useState("0.3");
+  const [roadColor, setRoadColor] = useState("7");
+  const [roadLineType, setRoadLineType] = useState("CONTINUOUS");
   const [symbolScale, setSymbolScale] = useState("1");
+  const [labelTextSize, setLabelTextSize] = useState("1.4");
   const [layerSymbols, setLayerSymbols] = useState<Record<string, string>>({});
   const [layerColors, setLayerColors] = useState<Record<string, number>>({});
+  const [layerLineWidths, setLayerLineWidths] = useState<Record<string, string>>({});
+  const [layerSymbolScales, setLayerSymbolScales] = useState<Record<string, string>>({});
+  const [kopPelaksana, setKopPelaksana] = useState("PT Mitra Akses Insani");
+  const [kopSto, setKopSto] = useState("PANTON LABU");
+  const [kopSkala, setKopSkala] = useState("1:1000");
+  const [kopJudul, setKopJudul] = useState("");
+  const [kopOfficerRole, setKopOfficerRole] = useState("OFFICER 1 PROJECT DEPLOYMENT");
+  const [kopOfficerRegional, setKopOfficerRegional] = useState("REGIONAL I");
+  const [kopOfficerName, setKopOfficerName] = useState("ISWANDI N SIREGAR");
+  const [kopOfficerNik, setKopOfficerNik] = useState("NIK. 928718");
+  const [kopMengetahuiTitle, setKopMengetahuiTitle] = useState("MENGETAHUI/MENYETUJUI :");
+  const [kopMengetahuiCompany, setKopMengetahuiCompany] = useState(
+    "PT TELKOM INFRASTRUKTUR INDONESIA"
+  );
+  const [kopMgrRole, setKopMgrRole] = useState("MGR REG ENGINEERING & DEPLOYMENT");
+  const [kopMgrName, setKopMgrName] = useState("SUNEDY ABDILA");
+  const [kopMgrNik, setKopMgrNik] = useState("NIK. 850030");
+  const [legendMode, setLegendMode] = useState<"default" | "from-layers" | "custom">("from-layers");
+  const [customLegendItems, setCustomLegendItems] = useState<
+    Array<{ id: string; name: string; symbol: string; color: number }>
+  >([]);
+  const [showExportSidebar, setShowExportSidebar] = useState(true);
+  const [showMapLabels, setShowMapLabels] = useState(false);
+  const [panelOpen, setPanelOpen] = useState({
+    places: true,
+    roads: false,
+    cadOpts: true,
+    layerStyles: true,
+    template: false,
+  });
   const [exportFormat, setExportFormat] = useState<"dwg" | "dxf">("dxf");
   const [mapMode, setMapMode] = useState<MapStyleMode>("google-hybrid");
   const [viewportBounds, setViewportBounds] = useState<LatLonBounds | null>(null);
@@ -410,11 +531,39 @@ export default function KmlDwgToolsPage() {
     setDrawBoxMode(false);
     setKmlFileName(file.name.replace(/\.(kml|kmz)$/i, "") || "hasil-kml");
 
+    const effBuffer = bufferOverride || bufferMeters;
+    const fileSizeKb = Math.max(1, Math.round(file.size / 1024));
+    setKmlLoadModal({
+      open: true,
+      title: "Memuat File KML / KMZ",
+      subtitle: `${file.name} (${fileSizeKb} KB)`,
+      elapsedSec: 0,
+      steps: [
+        {
+          label: "1. Membaca & mengekstrak koordinat KML/KMZ",
+          detail: "Mengurai folder, placemark, titik, jalur kabel, dan poligon...",
+          status: "active",
+        },
+        {
+          label: "2. Mengambil jaringan jalan & sungai (Overpass / OSM)",
+          detail: fetchRoads
+            ? `Mengambil koridor jalan ±${effBuffer} m di sekitar seluruh komponen KML...`
+            : "Dilewati (opsi Ambil Jalan Otomatis tidak aktif)",
+          status: fetchRoads ? "pending" : "skipped",
+        },
+        {
+          label: "3. Menyiapkan preview peta & simbol AutoCAD",
+          detail: "Menyusun layer, warna, dan pemetaan simbol CAD...",
+          status: "pending",
+        },
+      ],
+    });
+
     try {
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("fetchRoads", String(fetchRoads));
-      formData.append("bufferMeters", bufferOverride || bufferMeters);
+      formData.append("fetchRoads", "false");
+      formData.append("bufferMeters", effBuffer);
 
       const res = await fetch("/api/cad/parse-kml", {
         method: "POST",
@@ -424,14 +573,6 @@ export default function KmlDwgToolsPage() {
       if (!res.ok) {
         throw new Error(data.error || "Gagal membaca file KML/KMZ.");
       }
-
-      setKmlData(data);
-      const featState: Record<string, boolean> = {};
-      for (const f of data.features) {
-        featState[f.id] = true;
-      }
-      setSelectedFeatureIds(featState);
-      setFocusedFeature(null);
 
       const initialSymbols: Record<string, string> = {};
       const initialColors: Record<string, number> = {};
@@ -444,22 +585,126 @@ export default function KmlDwgToolsPage() {
       setLayerSymbols(initialSymbols);
       setLayerColors(initialColors);
 
-      if (data.roadWarning) {
-        toast.warning(data.roadWarning);
+      const featState: Record<string, boolean> = {};
+      for (const f of data.features) {
+        featState[f.id] = true;
+      }
+      setSelectedFeatureIds(featState);
+      setFocusedFeature(null);
+      setKmlData(data);
+
+      setKmlLoadModal((prev) => ({
+        ...prev,
+        steps: [
+          {
+            label: "1. Membaca & mengekstrak koordinat KML/KMZ",
+            detail: `Selesai: ${data.features.length} komponen pada ${data.layers.length} layer ditemukan.`,
+            status: "done",
+          },
+          {
+            ...prev.steps[1],
+            status: fetchRoads ? "active" : "skipped",
+          },
+          {
+            ...prev.steps[2],
+            status: fetchRoads ? "pending" : "active",
+          },
+        ],
+      }));
+
+      let finalRoads = data.roads ?? [];
+      let roadWarning = data.roadWarning ?? null;
+
+      if (fetchRoads && data.features.length > 0) {
+        const roadRes = await fetch("/api/cad/fetch-roads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            features: data.features,
+            bufferMeters: Number(effBuffer) || 150,
+          }),
+        });
+        const roadJson = (await roadRes.json()) as {
+          roads?: KmlParseResult["roads"];
+          roadWarning?: string | null;
+          error?: string;
+        };
+        if (roadRes.ok) {
+          finalRoads = roadJson.roads ?? [];
+          roadWarning = roadJson.roadWarning ?? null;
+          setKmlData((prev) =>
+            prev ? { ...prev, roads: finalRoads, roadWarning } : prev
+          );
+        } else {
+          roadWarning = roadJson.error || "Gagal mengambil jaringan jalan OSM.";
+        }
+      }
+
+      setKmlLoadModal((prev) => ({
+        ...prev,
+        steps: [
+          prev.steps[0],
+          {
+            label: "2. Mengambil jaringan jalan & sungai (Overpass / OSM)",
+            detail: fetchRoads
+              ? roadWarning
+                ? `Peringatan: ${roadWarning}`
+                : `Selesai: ${finalRoads.length} ruas jalan & sungai berhasil dimuat.`
+              : "Dilewati.",
+            status: fetchRoads ? (roadWarning ? "error" : "done") : "skipped",
+          },
+          {
+            label: "3. Menyiapkan preview peta & simbol AutoCAD",
+            detail: `Siap digunakan (${data.features.length} komponen KML, ${finalRoads.length} ruas jalan).`,
+            status: "done",
+          },
+        ],
+      }));
+
+      if (roadWarning) {
+        toast.warning(roadWarning);
       } else {
         toast.success(
-          `Berhasil memuat ${data.features.length} item KML dan ${data.roads.length} ruas jalan.`
+          `Berhasil memuat ${data.features.length} item KML dan ${finalRoads.length} ruas jalan.`
         );
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal memproses KML/KMZ.");
+      const msg = err instanceof Error ? err.message : "Gagal memproses KML/KMZ.";
+      setKmlLoadModal((prev) => ({
+        ...prev,
+        steps: prev.steps.map((s) =>
+          s.status === "active" ? { ...s, status: "error", detail: msg } : s
+        ),
+      }));
+      toast.error(msg);
     } finally {
       setParsingKml(false);
+      window.setTimeout(() => {
+        setKmlLoadModal((prev) => ({ ...prev, open: false }));
+      }, 600);
     }
   }
 
   async function fetchRoadsForBounds(targetBounds: LatLonBounds, sourceLabel: string) {
     setLoadingRoads(true);
+    setKmlLoadModal({
+      open: true,
+      title: `Mengambil Jaringan Jalan (${sourceLabel})`,
+      subtitle: `Area [${targetBounds.map((v) => v.toFixed(4)).join(", ")}]`,
+      elapsedSec: 0,
+      steps: [
+        {
+          label: "1. Menghubungi server Overpass / OSM",
+          detail: `Mengambil semua jalan arteri, kolektor, jalan lingkungan/gang, & sungai di ${sourceLabel}...`,
+          status: "active",
+        },
+        {
+          label: "2. Memperbarui preview peta & filter jalan",
+          detail: "Menyusun kategori jalan dan menampilkannya pada peta...",
+          status: "pending",
+        },
+      ],
+    });
     try {
       const res = await fetch("/api/cad/fetch-roads", {
         method: "POST",
@@ -476,6 +721,13 @@ export default function KmlDwgToolsPage() {
       }
       if (data.roadWarning) {
         toast.warning(data.roadWarning);
+        setKmlLoadModal((prev) => ({
+          ...prev,
+          steps: [
+            { ...prev.steps[0], status: "error", detail: data.roadWarning || "Peringatan" },
+            { ...prev.steps[1], status: "skipped", detail: "Dibatalkan." },
+          ],
+        }));
       } else {
         const nextRoads = data.roads ?? [];
         setKmlData((prev) =>
@@ -483,23 +735,54 @@ export default function KmlDwgToolsPage() {
             ? { ...prev, roads: nextRoads, roadWarning: null }
             : { features: [], layers: [], bounds: targetBounds, roads: nextRoads }
         );
+        setKmlLoadModal((prev) => ({
+          ...prev,
+          steps: [
+            {
+              ...prev.steps[0],
+              status: "done",
+              detail: `Selesai: ${nextRoads.length} ruas jalan & sungai ditemukan.`,
+            },
+            {
+              ...prev.steps[1],
+              status: "done",
+              detail: `Peta diperbarui (${nextRoads.length} ruas jalan aktif).`,
+            },
+          ],
+        }));
         toast.success(`Berhasil memuat ${nextRoads.length} ruas jalan (${sourceLabel}).`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal mengambil jaringan jalan.");
+      const msg = err instanceof Error ? err.message : "Gagal mengambil jaringan jalan.";
+      setKmlLoadModal((prev) => ({
+        ...prev,
+        steps: prev.steps.map((s) =>
+          s.status === "active" ? { ...s, status: "error", detail: msg } : s
+        ),
+      }));
+      toast.error(msg);
     } finally {
       setLoadingRoads(false);
+      window.setTimeout(() => {
+        setKmlLoadModal((prev) => ({ ...prev, open: false }));
+      }, 600);
     }
   }
 
   const visibleFeatures = useMemo(() => {
     if (!kmlData) return [];
-    return kmlData.features.filter((f) => {
-      if (selectedFeatureIds[f.id] === false) return false;
-      if (customBox && !isCoordsInBox(f.coordinates, customBox)) return false;
-      return true;
-    });
-  }, [kmlData, selectedFeatureIds, customBox]);
+    return kmlData.features
+      .filter((f) => {
+        if (selectedFeatureIds[f.id] === false) return false;
+        if (customBox && !isCoordsInBox(f.coordinates, customBox)) return false;
+        return true;
+      })
+      .map((f) => {
+        const aci = layerColors[f.layer];
+        const hex = aci !== undefined ? ACI_TO_HEX[aci] : undefined;
+        return hex ? { ...f, color: hex } : f;
+      });
+  }, [kmlData, selectedFeatureIds, customBox, layerColors]);
 
   function handleToggleFeatureIds(ids: string[], checked: boolean) {
     setSelectedFeatureIds((prev) => {
@@ -519,10 +802,14 @@ export default function KmlDwgToolsPage() {
   const visibleRoads = useMemo(() => {
     if (!kmlData) return [];
     const maxDist = Number(roadProximityMeters) > 0 ? Number(roadProximityMeters) : 25;
-    const refFeatures = exportAllKmlFeatures ? kmlData.features : visibleFeatures;
+    const refFeatures =
+      exportAllKmlFeatures || visibleFeatures.length === 0 ? kmlData.features : visibleFeatures;
     return kmlData.roads.filter((r) => {
       if (!selectedRoadCats[getRoadCategory(r.highway)]) return false;
-      if (customBox && !isCoordsInBox(r.coordinates, customBox)) return false;
+      if (customBox) {
+        // Saat Area Kotak aktif, tampilkan seluruh jalan di dalam kotak tanpa terpotong filter radius
+        return isCoordsInBox(r.coordinates, customBox);
+      }
       if (onlyTraversedRoads && !isRoadNearKmlFeatures(r.coordinates, refFeatures, maxDist)) {
         return false;
       }
@@ -552,6 +839,23 @@ export default function KmlDwgToolsPage() {
     return counts;
   }, [kmlData]);
 
+  const previewLayerSpecs: PreviewLayerSpec[] = useMemo(() => {
+    if (!kmlData) return [];
+    return kmlData.layers.map((layer) => {
+      const feats = kmlData.features.filter((f) => f.layer === layer.name);
+      const aci = layerColors[layer.name] ?? 1;
+      return {
+        name: layer.name,
+        symbol: layerSymbols[layer.name] || "SYM_DEFAULT",
+        colorHex: ACI_TO_HEX[aci] ?? "#ef4444",
+        symbolScale: Number(layerSymbolScales[layer.name] || 0) || undefined,
+        lineWidth: Number(layerLineWidths[layer.name] || 0) || undefined,
+        hasPoints: feats.some((f) => f.type === "Point"),
+        hasLines: feats.some((f) => f.type !== "Point"),
+      };
+    });
+  }, [kmlData, layerColors, layerSymbols, layerSymbolScales, layerLineWidths]);
+
   const featuresToExport = useMemo(() => {
     if (!kmlData) return [];
     return exportAllKmlFeatures ? kmlData.features : visibleFeatures;
@@ -573,16 +877,51 @@ export default function KmlDwgToolsPage() {
           features: featuresToExport,
           roads: visibleRoads,
           options: {
-            includeCoordLabels,
+            includeCoordLabels: includePointNames || includePointCoords,
+            includePointNames,
+            includePointCoords,
             includeDescLabels,
             includeRoadLabels,
             includeFrame,
             roadStyle,
             roadWidth: Number(roadWidth) || 6,
             roadThickness: Number(roadThickness) || 0,
+            roadColor: Number(roadColor) || 7,
+            roadLineType,
             symbolScale: Number(symbolScale) || 1,
+            labelTextSize: Number(labelTextSize) || 1.4,
             layerSymbols,
             layerColors,
+            layerLineWidths,
+            layerSymbolScales,
+            templateConfig: includeFrame
+              ? {
+                  kopPelaksana,
+                  kopSto,
+                  kopSkala,
+                  kopJudul,
+                  kopOfficerRole,
+                  kopOfficerRegional,
+                  kopOfficerName,
+                  kopOfficerNik,
+                  kopMengetahuiTitle,
+                  kopMengetahuiCompany,
+                  kopMgrRole,
+                  kopMgrName,
+                  kopMgrNik,
+                  legendMode,
+                  legendItems:
+                    legendMode === "from-layers"
+                      ? (kmlData?.layers ?? []).map((l) => ({
+                          name: l.name,
+                          symbol: layerSymbols[l.name] || "SYM_DEFAULT",
+                          color: layerColors[l.name] ?? 1,
+                        }))
+                      : legendMode === "custom"
+                        ? customLegendItems
+                        : [],
+                }
+              : undefined,
             format: exportFormat,
           },
         }),
@@ -824,8 +1163,8 @@ export default function KmlDwgToolsPage() {
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-3">
-            <Card className="lg:col-span-2">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+            <Card className={showExportSidebar ? "lg:col-span-2" : "lg:col-span-3"}>
+              <CardHeader className="flex flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
                 <div>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <MapIcon className="h-4 w-4" />
@@ -835,24 +1174,55 @@ export default function KmlDwgToolsPage() {
                     Menampilkan {visibleFeatures.length} objek KML &amp; {visibleRoads.length} ruas jalan
                   </CardDescription>
                 </div>
-                <Select
-                  value={mapMode}
-                  onValueChange={(v) => setMapMode(v as MapStyleMode)}
-                >
-                  <SelectTrigger className="w-[180px]">
-                    <SelectValue placeholder="Mode Peta" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="google-hybrid">Google Hybrid</SelectItem>
-                    <SelectItem value="google-satellite">Google Satellite</SelectItem>
-                    <SelectItem value="google-streets">Google Streets</SelectItem>
-                    <SelectItem value="esri-imagery">Esri Satellite (World Imagery)</SelectItem>
-                    <SelectItem value="esri-streets">Esri Streets</SelectItem>
-                    <SelectItem value="esri-topo">Esri Topographic</SelectItem>
-                    <SelectItem value="osm">OpenStreetMap</SelectItem>
-                    <SelectItem value="carto-dark">Dark Mode Map</SelectItem>
-                  </SelectContent>
-                </Select>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={showMapLabels ? "default" : "outline"}
+                    onClick={() => setShowMapLabels((p) => !p)}
+                    title="Tampilkan / sembunyikan teks nama & koordinat di atas peta"
+                  >
+                    <Tag className="mr-1.5 h-3.5 w-3.5" />
+                    {showMapLabels ? "Label Peta: ON" : "Label Peta: OFF"}
+                  </Button>
+                  <Select
+                    value={mapMode}
+                    onValueChange={(v) => setMapMode(v as MapStyleMode)}
+                  >
+                    <SelectTrigger className="w-[170px]">
+                      <SelectValue placeholder="Mode Peta" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="google-hybrid">Google Hybrid</SelectItem>
+                      <SelectItem value="google-satellite">Google Satellite</SelectItem>
+                      <SelectItem value="google-streets">Google Streets</SelectItem>
+                      <SelectItem value="esri-imagery">Esri Satellite (World Imagery)</SelectItem>
+                      <SelectItem value="esri-streets">Esri Streets</SelectItem>
+                      <SelectItem value="esri-topo">Esri Topographic</SelectItem>
+                      <SelectItem value="osm">OpenStreetMap</SelectItem>
+                      <SelectItem value="carto-dark">Dark Mode Map</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowExportSidebar((p) => !p)}
+                    title={showExportSidebar ? "Sembunyikan panel layer agar peta lebih lebar" : "Tampilkan panel layer & export DWG"}
+                  >
+                    {showExportSidebar ? (
+                      <>
+                        <PanelRightClose className="mr-1.5 h-3.5 w-3.5" />
+                        Perlebar Peta
+                      </>
+                    ) : (
+                      <>
+                        <PanelRightOpen className="mr-1.5 h-3.5 w-3.5" />
+                        Panel Layer &amp; Export
+                      </>
+                    )}
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent>
                 <KmlPreviewMap
@@ -860,6 +1230,16 @@ export default function KmlDwgToolsPage() {
                   roads={visibleRoads}
                   bounds={kmlData?.bounds ?? null}
                   mapMode={mapMode}
+                  roadStyle={roadStyle}
+                  roadWidth={Number(roadWidth) || 6}
+                  layerSymbols={layerSymbols}
+                  layerLineWidths={layerLineWidths}
+                  layerSymbolScales={layerSymbolScales}
+                  symbolScale={Number(symbolScale) || 1}
+                  labelTextSize={Number(labelTextSize) || 1.4}
+                  includePointNames={includePointNames}
+                  includePointCoords={includePointCoords}
+                  showMapLabels={showMapLabels}
                   drawBoxMode={drawBoxMode}
                   customBox={customBox}
                   focusedFeature={focusedFeature}
@@ -915,24 +1295,49 @@ export default function KmlDwgToolsPage() {
               </CardContent>
             </Card>
 
+            {showExportSidebar && (
             <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Layers className="h-4 w-4" />
-                  2. Pilih Layer &amp; Export DWG
-                </CardTitle>
-                <CardDescription>
-                  Hanya item yang dicentang yang akan masuk ke file CAD.
-                </CardDescription>
+              <CardHeader className="flex flex-row items-start justify-between gap-2 pb-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Layers className="h-4 w-4" />
+                    2. Pilih Layer &amp; Export DWG
+                  </CardTitle>
+                  <CardDescription>
+                    Hanya item yang dicentang yang akan masuk ke file CAD.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 shrink-0"
+                  onClick={() => setShowExportSidebar(false)}
+                  title="Sembunyikan panel ini"
+                >
+                  <PanelRightClose className="h-4 w-4" />
+                </Button>
               </CardHeader>
-              <CardContent className="space-y-5">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold uppercase text-muted-foreground">
+              <CardContent className="space-y-2.5">
+                {/* Block 1: Places / Layer KML */}
+                <Collapsible
+                  open={panelOpen.places}
+                  onOpenChange={(open) => setPanelOpen((p) => ({ ...p, places: open }))}
+                  className="rounded-lg border"
+                >
+                  <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold uppercase text-muted-foreground hover:bg-muted/40">
+                    <span>
                       Places / Layer KML ({visibleFeatures.length}/{kmlData?.features.length ?? 0})
-                    </Label>
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        panelOpen.places ? "rotate-180" : ""
+                      }`}
+                    />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-2 border-t px-3 py-2.5">
                     {kmlData && kmlData.features.length > 0 && (
-                      <div className="flex gap-2 text-xs">
+                      <div className="flex justify-end gap-2 text-xs">
                         <button
                           type="button"
                           className="text-primary hover:underline"
@@ -959,218 +1364,332 @@ export default function KmlDwgToolsPage() {
                         </button>
                       </div>
                     )}
-                  </div>
-                  {kmlData && kmlData.tree && kmlData.tree.length > 0 ? (
-                    <div className="max-h-56 overflow-y-auto rounded-md border p-1.5">
-                      <KmlLayerTree
-                        tree={kmlData.tree}
-                        selectedFeatureIds={selectedFeatureIds}
-                        onToggleFeatureIds={handleToggleFeatureIds}
-                        onFocusFeature={handleFocusFeature}
-                      />
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      Belum ada file KML/KMZ yang dimuat.
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground">
-                    <Route className="h-3.5 w-3.5" />
-                    Jalan &amp; Sungai (OSM)
-                  </Label>
-                  <div className="space-y-2 rounded-md border p-2.5">
-                    {(
-                      [
-                        ["major", "Jalan Utama (Arteri/Primer)"],
-                        ["collector", "Jalan Kolektor (Sekunder/Tersier)"],
-                        ["local", "Jalan Lingkungan / Gang / Setapak"],
-                        ["waterway", "Sungai / Parit / Kanal"],
-                      ] as const
-                    ).map(([cat, label]) => (
-                      <div key={cat} className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Checkbox
-                            id={`road-${cat}`}
-                            checked={selectedRoadCats[cat]}
-                            onCheckedChange={(v) =>
-                              setSelectedRoadCats((prev) => ({
-                                ...prev,
-                                [cat]: Boolean(v),
-                              }))
-                            }
-                          />
-                          <Label htmlFor={`road-${cat}`} className="text-sm font-normal">
-                            {label}
-                          </Label>
-                        </div>
-                        <Badge variant="outline">{roadCounts[cat]}</Badge>
+                    {kmlData && kmlData.tree && kmlData.tree.length > 0 ? (
+                      <div className="max-h-52 overflow-y-auto rounded-md border p-1.5">
+                        <KmlLayerTree
+                          tree={kmlData.tree}
+                          selectedFeatureIds={selectedFeatureIds}
+                          onToggleFeatureIds={handleToggleFeatureIds}
+                          onFocusFeature={handleFocusFeature}
+                        />
                       </div>
-                    ))}
-                  </div>
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="only-traversed-roads"
-                        checked={onlyTraversedRoads}
-                        onCheckedChange={(v) => setOnlyTraversedRoads(Boolean(v))}
-                      />
-                      <Label htmlFor="only-traversed-roads" className="text-sm font-normal">
-                        Hanya jalan yang dilewati kabel / titik
-                      </Label>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Belum ada file KML/KMZ yang dimuat.
+                      </p>
+                    )}
+                  </CollapsibleContent>
+                </Collapsible>
+
+                {/* Block 2: Jalan & Sungai (OSM) */}
+                <Collapsible
+                  open={panelOpen.roads}
+                  onOpenChange={(open) => setPanelOpen((p) => ({ ...p, roads: open }))}
+                  className="rounded-lg border"
+                >
+                  <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold uppercase text-muted-foreground hover:bg-muted/40">
+                    <span className="flex items-center gap-1.5">
+                      <Route className="h-3.5 w-3.5" />
+                      Jalan &amp; Sungai ({visibleRoads.length})
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        panelOpen.roads ? "rotate-180" : ""
+                      }`}
+                    />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-2 border-t px-3 py-2.5">
+                    <div className="space-y-2">
+                      {(
+                        [
+                          ["major", "Jalan Utama (Arteri/Primer)"],
+                          ["collector", "Jalan Kolektor (Sekunder/Tersier)"],
+                          ["local", "Jalan Lingkungan / Gang / Setapak"],
+                          ["waterway", "Sungai / Parit / Kanal"],
+                        ] as const
+                      ).map(([cat, label]) => (
+                        <div key={cat} className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Checkbox
+                              id={`road-${cat}`}
+                              checked={selectedRoadCats[cat]}
+                              onCheckedChange={(v) =>
+                                setSelectedRoadCats((prev) => ({
+                                  ...prev,
+                                  [cat]: Boolean(v),
+                                }))
+                              }
+                            />
+                            <Label htmlFor={`road-${cat}`} className="text-xs font-normal">
+                              {label}
+                            </Label>
+                          </div>
+                          <Badge variant="outline">{roadCounts[cat]}</Badge>
+                        </div>
+                      ))}
                     </div>
-                    {onlyTraversedRoads && (
-                      <div className="space-y-1 pl-6">
-                        <Label htmlFor="road-proximity" className="text-xs text-muted-foreground">
-                          Jarak toleransi ke jalur/titik (meter)
+                    <div className="space-y-2 border-t pt-2">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id="only-traversed-roads"
+                          checked={onlyTraversedRoads}
+                          onCheckedChange={(v) => setOnlyTraversedRoads(Boolean(v))}
+                        />
+                        <Label htmlFor="only-traversed-roads" className="text-xs font-normal">
+                          Filter jalan dalam radius sekitar semua komponen KML
+                        </Label>
+                      </div>
+                      {customBox && (
+                        <p className="pl-6 text-[11px] text-amber-600">
+                          Mode Area Kotak aktif: seluruh jalan di dalam kotak ditampilkan lengkap.
+                        </p>
+                      )}
+                      {onlyTraversedRoads && !customBox && (
+                        <div className="space-y-1 pl-6">
+                          <Label htmlFor="road-proximity" className="text-[11px] text-muted-foreground">
+                            Radius cakupan dari setiap komponen KML (meter)
+                          </Label>
+                          <Input
+                            id="road-proximity"
+                            type="number"
+                            min={5}
+                            max={200}
+                            step={5}
+                            value={roadProximityMeters}
+                            onChange={(e) => setRoadProximityMeters(e.target.value)}
+                            className="h-7 text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
+
+                {/* Block 3: Label, Ukuran & Preview Simbol */}
+                <Collapsible
+                  open={panelOpen.cadOpts}
+                  onOpenChange={(open) => setPanelOpen((p) => ({ ...p, cadOpts: open }))}
+                  className="rounded-lg border"
+                >
+                  <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold uppercase text-muted-foreground hover:bg-muted/40">
+                    <span>Opsi Label, Ukuran &amp; Preview CAD</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        panelOpen.cadOpts ? "rotate-180" : ""
+                      }`}
+                    />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-2.5 border-t px-3 py-2.5">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id="opt-point-names"
+                          checked={includePointNames}
+                          onCheckedChange={(v) => setIncludePointNames(Boolean(v))}
+                        />
+                        <Label htmlFor="opt-point-names" className="text-xs font-normal">
+                          Tampilkan nama komponen / titik
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id="opt-point-coords"
+                          checked={includePointCoords}
+                          onCheckedChange={(v) => setIncludePointCoords(Boolean(v))}
+                        />
+                        <Label htmlFor="opt-point-coords" className="text-xs font-normal">
+                          Tampilkan koordinat titik (Lat, Lon)
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id="opt-desc-labels"
+                          checked={includeDescLabels}
+                          onCheckedChange={(v) => setIncludeDescLabels(Boolean(v))}
+                        />
+                        <Label htmlFor="opt-desc-labels" className="text-xs font-normal">
+                          Sertakan deskripsi KML di CAD
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id="opt-road-labels"
+                          checked={includeRoadLabels}
+                          onCheckedChange={(v) => setIncludeRoadLabels(Boolean(v))}
+                        />
+                        <Label htmlFor="opt-road-labels" className="text-xs font-normal">
+                          Sertakan teks nama jalan
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id="opt-export-all-kml"
+                          checked={exportAllKmlFeatures}
+                          onCheckedChange={(v) => setExportAllKmlFeatures(Boolean(v))}
+                        />
+                        <Label htmlFor="opt-export-all-kml" className="text-xs font-normal">
+                          Ekspor semua komponen KML (abaikan filter)
+                        </Label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 border-t pt-2">
+                      <Label className="text-xs text-muted-foreground">Model Garis Jalan (.DWG)</Label>
+                      <Select
+                        value={roadStyle}
+                        onValueChange={(v) => setRoadStyle(v as "centerline" | "double-line")}
+                      >
+                        <SelectTrigger className="h-8 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="centerline">1 Garis Tengah (Centerline)</SelectItem>
+                          <SelectItem value="double-line">2 Garis Badan Jalan (Kiri-Kanan)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {roadStyle === "double-line" && (
+                      <div className="space-y-1">
+                        <Label htmlFor="road-width" className="text-xs text-muted-foreground">
+                          Jeda Antar Garis Jalan (meter)
                         </Label>
                         <Input
-                          id="road-proximity"
+                          id="road-width"
                           type="number"
-                          min={5}
-                          max={200}
-                          step={5}
-                          value={roadProximityMeters}
-                          onChange={(e) => setRoadProximityMeters(e.target.value)}
-                          className="h-8"
+                          min={1}
+                          max={50}
+                          step={0.5}
+                          value={roadWidth}
+                          onChange={(e) => setRoadWidth(e.target.value)}
+                          className="h-8 text-xs"
                         />
                       </div>
                     )}
-                  </div>
-                </div>
 
-                <div className="space-y-2.5">
-                  <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                    Opsi Output CAD
-                  </Label>
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="opt-coord-labels"
-                        checked={includeCoordLabels}
-                        onCheckedChange={(v) => setIncludeCoordLabels(Boolean(v))}
-                      />
-                      <Label htmlFor="opt-coord-labels" className="text-sm font-normal">
-                        Sertakan label nama &amp; koordinat titik
-                      </Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="road-thickness" className="text-xs text-muted-foreground">
+                          Tebal Garis Jalan (m)
+                        </Label>
+                        <Input
+                          id="road-thickness"
+                          type="number"
+                          min={0}
+                          max={5}
+                          step={0.1}
+                          value={roadThickness}
+                          onChange={(e) => setRoadThickness(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs text-muted-foreground">Warna &amp; Tipe Jalan</Label>
+                        <div className="grid grid-cols-2 gap-1">
+                          <Select value={roadColor} onValueChange={(v) => setRoadColor(String(v || "7"))}>
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {CAD_COLOR_OPTIONS.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Select value={roadLineType} onValueChange={(v) => setRoadLineType(String(v || "CONTINUOUS"))}>
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="CONTINUOUS" className="text-xs">Penuh</SelectItem>
+                              <SelectItem value="DASHED" className="text-xs">Putus</SelectItem>
+                              <SelectItem value="DASHDOT" className="text-xs">Garis-Titik</SelectItem>
+                              <SelectItem value="DOTTED" className="text-xs">Titik</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="opt-desc-labels"
-                        checked={includeDescLabels}
-                        onCheckedChange={(v) => setIncludeDescLabels(Boolean(v))}
-                      />
-                      <Label htmlFor="opt-desc-labels" className="text-sm font-normal">
-                        Sertakan deskripsi KML di CAD
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="opt-road-labels"
-                        checked={includeRoadLabels}
-                        onCheckedChange={(v) => setIncludeRoadLabels(Boolean(v))}
-                      />
-                      <Label htmlFor="opt-road-labels" className="text-sm font-normal">
-                        Sertakan teks nama jalan
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="opt-export-all-kml"
-                        checked={exportAllKmlFeatures}
-                        onCheckedChange={(v) => setExportAllKmlFeatures(Boolean(v))}
-                      />
-                      <Label htmlFor="opt-export-all-kml" className="text-sm font-normal">
-                        Ekspor semua komponen KML (abaikan filter preview)
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="opt-include-frame"
-                        checked={includeFrame}
-                        onCheckedChange={(v) => setIncludeFrame(Boolean(v))}
-                      />
-                      <Label htmlFor="opt-include-frame" className="text-sm font-normal">
-                        Sertakan Frame, Legenda &amp; Kop (TEMPLATE.dxf)
-                      </Label>
-                    </div>
-                  </div>
 
-                  <div className="space-y-1 pt-1">
-                    <Label className="text-xs text-muted-foreground">Model Garis Jalan (.DWG)</Label>
-                    <Select
-                      value={roadStyle}
-                      onValueChange={(v) => setRoadStyle(v as "centerline" | "double-line")}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="centerline">1 Garis Tengah (Centerline)</SelectItem>
-                        <SelectItem value="double-line">2 Garis Badan Jalan (Kiri-Kanan)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {roadStyle === "double-line" && (
-                    <div className="space-y-1">
-                      <Label htmlFor="road-width" className="text-xs text-muted-foreground">
-                        Jeda Antar Garis Jalan (meter)
-                      </Label>
-                      <Input
-                        id="road-width"
-                        type="number"
-                        min={1}
-                        max={50}
-                        step={0.5}
-                        value={roadWidth}
-                        onChange={(e) => setRoadWidth(e.target.value)}
-                      />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="symbol-scale" className="text-xs text-muted-foreground">
+                          Skala Simbol Global (m)
+                        </Label>
+                        <Input
+                          id="symbol-scale"
+                          type="number"
+                          min={0.1}
+                          max={50}
+                          step="any"
+                          value={symbolScale}
+                          onChange={(e) => setSymbolScale(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="label-text-size" className="text-xs text-muted-foreground">
+                          Ukuran Teks Label (m)
+                        </Label>
+                        <Input
+                          id="label-text-size"
+                          type="number"
+                          min={0.3}
+                          max={20}
+                          step={0.1}
+                          value={labelTextSize}
+                          onChange={(e) => setLabelTextSize(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
                     </div>
-                  )}
 
-                  <div className="space-y-1">
-                    <Label htmlFor="road-thickness" className="text-xs text-muted-foreground">
-                      Ketebalan Garis Jalan (meter, 0 = tipis)
-                    </Label>
-                    <Input
-                      id="road-thickness"
-                      type="number"
-                      min={0}
-                      max={5}
-                      step={0.1}
-                      value={roadThickness}
-                      onChange={(e) => setRoadThickness(e.target.value)}
+                    <CadSymbolPreviewPanel
+                      layers={previewLayerSpecs}
+                      globalSymbolScale={Number(symbolScale) || 1}
+                      labelTextSize={Number(labelTextSize) || 1.4}
+                      includePointNames={includePointNames}
+                      includePointCoords={includePointCoords}
+                      includeDescLabels={includeDescLabels}
+                      roadStyle={roadStyle}
+                      roadWidth={Number(roadWidth) || 6}
+                      roadThickness={Number(roadThickness) || 0}
+                      roadColorHex={ACI_TO_HEX[Number(roadColor) || 7] ?? "#e2e8f0"}
+                      roadLineType={roadLineType}
                     />
-                  </div>
+                  </CollapsibleContent>
+                </Collapsible>
 
-                  <div className="space-y-1">
-                    <Label htmlFor="symbol-scale" className="text-xs text-muted-foreground">
-                      Skala Ukuran Simbol Titik CAD (1 = ±1m)
-                    </Label>
-                    <Input
-                      id="symbol-scale"
-                      type="number"
-                      min={0.1}
-                      max={50}
-                      step="any"
-                      value={symbolScale}
-                      onChange={(e) => setSymbolScale(e.target.value)}
-                    />
-                  </div>
-
-                  {kmlData && kmlData.layers.length > 0 && (
-                    <div className="space-y-1.5 pt-1">
-                      <Label className="text-xs text-muted-foreground">
-                        Atur Simbol, Garis &amp; Warna AutoCAD per Layer
-                      </Label>
-                      <div className="max-h-48 space-y-2 overflow-y-auto rounded-md border p-2">
+                {/* Block 4: Simbol, Garis, Warna & Ukuran per Layer */}
+                {kmlData && kmlData.layers.length > 0 && (
+                  <Collapsible
+                    open={panelOpen.layerStyles}
+                    onOpenChange={(open) => setPanelOpen((p) => ({ ...p, layerStyles: open }))}
+                    className="rounded-lg border"
+                  >
+                    <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold uppercase text-muted-foreground hover:bg-muted/40">
+                      <span>Simbol, Warna &amp; Ukuran Layer ({kmlData.layers.length})</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform ${
+                          panelOpen.layerStyles ? "rotate-180" : ""
+                        }`}
+                      />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="border-t px-2.5 py-2">
+                      <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
                         {kmlData.layers.map((layer) => (
-                          <div key={layer.name} className="space-y-1">
-                            <div className="truncate text-xs font-medium" title={layer.name}>
-                              {layer.name}
+                          <div key={layer.name} className="space-y-1 border-b pb-2 last:border-b-0 last:pb-0">
+                            <div className="flex items-center gap-1.5 truncate text-xs font-medium" title={layer.name}>
+                              <span
+                                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border"
+                                style={{
+                                  backgroundColor:
+                                    ACI_TO_HEX[layerColors[layer.name] ?? 1] ?? "#ef4444",
+                                }}
+                              />
+                              <span className="truncate">{layer.name}</span>
                             </div>
                             <div className="grid grid-cols-3 gap-1.5">
                               <div className="col-span-2">
@@ -1224,13 +1743,323 @@ export default function KmlDwgToolsPage() {
                                 </SelectContent>
                               </Select>
                             </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <Input
+                                type="number"
+                                min={0.1}
+                                max={50}
+                                step="any"
+                                value={layerSymbolScales[layer.name] ?? ""}
+                                onChange={(e) =>
+                                  setLayerSymbolScales((prev) => ({
+                                    ...prev,
+                                    [layer.name]: e.target.value,
+                                  }))
+                                }
+                                placeholder={`Skala simbol (${symbolScale})`}
+                                className="h-6 text-[11px]"
+                              />
+                              <Input
+                                type="number"
+                                min={0.05}
+                                max={10}
+                                step={0.05}
+                                value={layerLineWidths[layer.name] ?? ""}
+                                onChange={(e) =>
+                                  setLayerLineWidths((prev) => ({
+                                    ...prev,
+                                    [layer.name]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Tebal garis (0.25m)"
+                                className="h-6 text-[11px]"
+                              />
+                            </div>
                           </div>
                         ))}
                       </div>
-                    </div>
-                  )}
+                    </CollapsibleContent>
+                  </Collapsible>
+                )}
 
-                  <div className="grid grid-cols-3 gap-2 pt-1">
+                {/* Block 5: Template Kertas Kerja (Kop & Legenda) */}
+                <Collapsible
+                  open={panelOpen.template}
+                  onOpenChange={(open) => setPanelOpen((p) => ({ ...p, template: open }))}
+                  className="rounded-lg border"
+                >
+                  <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold uppercase text-muted-foreground hover:bg-muted/40">
+                    <span>Template Kertas Kerja (Kop &amp; Legenda)</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        panelOpen.template ? "rotate-180" : ""
+                      }`}
+                    />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-2.5 border-t px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="opt-include-frame"
+                        checked={includeFrame}
+                        onCheckedChange={(v) => setIncludeFrame(Boolean(v))}
+                      />
+                      <Label htmlFor="opt-include-frame" className="text-xs font-medium">
+                        Sertakan Frame, Legenda &amp; Kop (TEMPLATE.dxf)
+                      </Label>
+                    </div>
+
+                    {includeFrame && (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="space-y-1.5">
+                          <Label className="text-[11px] font-semibold text-muted-foreground">
+                            Pelaksana &amp; Daerah STO
+                          </Label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <Input
+                              value={kopPelaksana}
+                              onChange={(e) => setKopPelaksana(e.target.value)}
+                              placeholder="Pelaksana"
+                              className="h-7 text-xs"
+                            />
+                            <Input
+                              value={kopSto}
+                              onChange={(e) => setKopSto(e.target.value)}
+                              placeholder="Daerah STO (mis. PANTON LABU)"
+                              className="h-7 text-xs"
+                            />
+                            <Input
+                              value={kopSkala}
+                              onChange={(e) => setKopSkala(e.target.value)}
+                              placeholder="Skala (1:1000)"
+                              className="h-7 text-xs"
+                            />
+                            <Input
+                              value={kopJudul}
+                              onChange={(e) => setKopJudul(e.target.value)}
+                              placeholder="Judul Kop (opsional)"
+                              className="h-7 text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label className="text-[11px] font-semibold text-muted-foreground">
+                            Officer Project Deployment
+                          </Label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <Input
+                              value={kopOfficerRole}
+                              onChange={(e) => setKopOfficerRole(e.target.value)}
+                              placeholder="Jabatan Officer"
+                              className="col-span-2 h-7 text-xs"
+                            />
+                            <Input
+                              value={kopOfficerRegional}
+                              onChange={(e) => setKopOfficerRegional(e.target.value)}
+                              placeholder="Regional"
+                              className="h-7 text-xs"
+                            />
+                            <Input
+                              value={kopOfficerNik}
+                              onChange={(e) => setKopOfficerNik(e.target.value)}
+                              placeholder="NIK Officer"
+                              className="h-7 text-xs"
+                            />
+                            <Input
+                              value={kopOfficerName}
+                              onChange={(e) => setKopOfficerName(e.target.value)}
+                              placeholder="Nama Officer"
+                              className="col-span-2 h-7 text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label className="text-[11px] font-semibold text-muted-foreground">
+                            Mengetahui / Menyetujui (Manager)
+                          </Label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <Input
+                              value={kopMengetahuiTitle}
+                              onChange={(e) => setKopMengetahuiTitle(e.target.value)}
+                              placeholder="Label Mengetahui"
+                              className="col-span-2 h-7 text-xs"
+                            />
+                            <Input
+                              value={kopMengetahuiCompany}
+                              onChange={(e) => setKopMengetahuiCompany(e.target.value)}
+                              placeholder="Perusahaan"
+                              className="col-span-2 h-7 text-xs"
+                            />
+                            <Input
+                              value={kopMgrRole}
+                              onChange={(e) => setKopMgrRole(e.target.value)}
+                              placeholder="Jabatan Manager"
+                              className="col-span-2 h-7 text-xs"
+                            />
+                            <Input
+                              value={kopMgrName}
+                              onChange={(e) => setKopMgrName(e.target.value)}
+                              placeholder="Nama Manager"
+                              className="h-7 text-xs"
+                            />
+                            <Input
+                              value={kopMgrNik}
+                              onChange={(e) => setKopMgrNik(e.target.value)}
+                              placeholder="NIK Manager"
+                              className="h-7 text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 border-t pt-2">
+                          <Label className="text-[11px] font-semibold text-muted-foreground">
+                            Isi Simbol &amp; Nama di Legenda (Auto Wrap)
+                          </Label>
+                          <Select
+                            value={legendMode}
+                            onValueChange={(v) =>
+                              setLegendMode(v as "default" | "from-layers" | "custom")
+                            }
+                          >
+                            <SelectTrigger className="h-7 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="from-layers" className="text-xs">
+                                Otomatis dari Layer KML yang Dipakai
+                              </SelectItem>
+                              <SelectItem value="custom" className="text-xs">
+                                Atur Manual Simbol &amp; Nama Legenda
+                              </SelectItem>
+                              <SelectItem value="default" className="text-xs">
+                                Pakai Legenda Bawaan TEMPLATE.dxf
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+
+                          {legendMode === "custom" && (
+                            <div className="space-y-1.5 pt-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setCustomLegendItems(
+                                      (kmlData?.layers ?? []).map((l, idx) => ({
+                                        id: `leg-${Date.now()}-${idx}`,
+                                        name: l.name,
+                                        symbol: layerSymbols[l.name] || "SYM_DEFAULT",
+                                        color: layerColors[l.name] ?? 1,
+                                      }))
+                                    )
+                                  }
+                                >
+                                  Muat dari Layer
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setCustomLegendItems((prev) => [
+                                      ...prev,
+                                      {
+                                        id: `leg-${Date.now()}`,
+                                        name: "Item Baru",
+                                        symbol: "SYM_NEW_POLE",
+                                        color: 1,
+                                      },
+                                    ])
+                                  }
+                                >
+                                  + Tambah Item
+                                </Button>
+                              </div>
+                              <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                                {customLegendItems.map((item, idx) => (
+                                  <div key={item.id} className="grid grid-cols-12 items-center gap-1">
+                                    <Input
+                                      value={item.name}
+                                      onChange={(e) =>
+                                        setCustomLegendItems((prev) =>
+                                          prev.map((x, i) =>
+                                            i === idx ? { ...x, name: e.target.value } : x
+                                          )
+                                        )
+                                      }
+                                      className="col-span-5 h-6 text-[11px]"
+                                      placeholder="Nama di legenda"
+                                    />
+                                    <Select
+                                      value={item.symbol}
+                                      onValueChange={(v) =>
+                                        setCustomLegendItems((prev) =>
+                                          prev.map((x, i) =>
+                                            i === idx ? { ...x, symbol: String(v) } : x
+                                          )
+                                        )
+                                      }
+                                    >
+                                      <SelectTrigger className="col-span-4 h-6 text-[11px]">
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {CAD_SYMBOL_OPTIONS.map((opt) => (
+                                          <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                            {opt.label}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                    <Select
+                                      value={String(item.color)}
+                                      onValueChange={(v) =>
+                                        setCustomLegendItems((prev) =>
+                                          prev.map((x, i) =>
+                                            i === idx ? { ...x, color: Number(v) || 1 } : x
+                                          )
+                                        )
+                                      }
+                                    >
+                                      <SelectTrigger className="col-span-2 h-6 text-[11px]">
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {CAD_COLOR_OPTIONS.map((opt) => (
+                                          <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                            {opt.label}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="col-span-1 h-6 w-6 text-destructive"
+                                      onClick={() =>
+                                        setCustomLegendItems((prev) =>
+                                          prev.filter((_, i) => i !== idx)
+                                        )
+                                      }
+                                    >
+                                      ×
+                                    </Button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </CollapsibleContent>
+                </Collapsible>
+
+                <div className="space-y-2 border-t pt-2.5">
+                  <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2">
                       <Input
                         value={kmlFileName}
@@ -1251,9 +2080,6 @@ export default function KmlDwgToolsPage() {
                       </SelectContent>
                     </Select>
                   </div>
-                </div>
-
-                <div className="space-y-2">
                   {kmlData && (
                     <p className="text-xs text-muted-foreground">
                       Akan diekspor: <strong>{featuresToExport.length}</strong> objek KML &amp;{" "}
@@ -1265,21 +2091,22 @@ export default function KmlDwgToolsPage() {
                     onClick={handleExportCad}
                     disabled={!kmlData || exportingCad}
                   >
-                  {exportingCad ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Mengonversi ke {exportFormat.toUpperCase()}...
-                    </>
-                  ) : (
-                    <>
-                      <Download className="mr-2 h-4 w-4" />
-                      Download .{exportFormat.toUpperCase()}
-                    </>
-                  )}
-                </Button>
+                    {exportingCad ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Mengonversi ke {exportFormat.toUpperCase()}...
+                      </>
+                    ) : (
+                      <>
+                        <Download className="mr-2 h-4 w-4" />
+                        Download .{exportFormat.toUpperCase()}
+                      </>
+                    )}
+                  </Button>
                 </div>
               </CardContent>
             </Card>
+            )}
           </div>
         </TabsContent>
 
@@ -1603,6 +2430,70 @@ export default function KmlDwgToolsPage() {
           )}
         </TabsContent>
       </Tabs>
+
+      {/* Pop-up Detail Loading KML & Jaringan Jalan */}
+      <Dialog
+        open={kmlLoadModal.open}
+        onOpenChange={(nextOpen) => {
+          if (!parsingKml && !loadingRoads) {
+            setKmlLoadModal((prev) => ({ ...prev, open: nextOpen }));
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center justify-between gap-2 text-base">
+              <span className="flex items-center gap-2">
+                {(parsingKml || loadingRoads) && (
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                )}
+                {kmlLoadModal.title}
+              </span>
+              <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
+                {kmlLoadModal.elapsedSec.toFixed(1)} dtk
+              </Badge>
+            </DialogTitle>
+            <DialogDescription className="truncate text-xs">
+              {kmlLoadModal.subtitle}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2.5 py-1">
+            {kmlLoadModal.steps.map((step, idx) => (
+              <div
+                key={idx}
+                className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-xs transition-colors ${
+                  step.status === "active"
+                    ? "border-primary/40 bg-primary/5"
+                    : step.status === "done"
+                      ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/40 dark:bg-emerald-950/20"
+                      : step.status === "error"
+                        ? "border-destructive/40 bg-destructive/5"
+                        : "bg-muted/20"
+                }`}
+              >
+                <div className="mt-0.5 shrink-0">
+                  {step.status === "done" ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  ) : step.status === "active" ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  ) : step.status === "error" ? (
+                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-white">
+                      !
+                    </span>
+                  ) : (
+                    <Clock className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="font-medium text-foreground">{step.label}</div>
+                  <div className="text-[11px] text-muted-foreground">{step.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

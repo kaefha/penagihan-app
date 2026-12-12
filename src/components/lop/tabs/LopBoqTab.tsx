@@ -14,6 +14,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { formatRp } from "@/components/master-data/master-helpers";
 import { TablePagination, usePagination } from "@/components/shared/TableSortFilter";
 import {
@@ -29,6 +36,9 @@ interface LopBoqTabProps {
   lopId: string;
   lopName: string;
   kontrak?: MasterKontrak | null;
+  kontraks?: MasterKontrak[];
+  boqKontrakId?: string;
+  onChangeBoqKontrakId?: (nextId: string) => void;
   designators: MasterDesignator[];
   boqRows: LopBoqRow[];
   boqAttachments: LopUploadedAsset[];
@@ -43,6 +53,9 @@ export function LopBoqTab({
   lopId,
   lopName,
   kontrak,
+  kontraks = [],
+  boqKontrakId = "",
+  onChangeBoqKontrakId,
   designators,
   boqRows,
   boqAttachments,
@@ -62,9 +75,17 @@ export function LopBoqTab({
     setDirty(false);
   }, [boqRows, lopId]);
 
+  const effectiveKontrak = useMemo(() => {
+    if (boqKontrakId === "__UMUM__") return null;
+    if (boqKontrakId) {
+      return kontraks.find((k) => k.id === boqKontrakId) ?? kontrak ?? null;
+    }
+    return kontrak ?? null;
+  }, [boqKontrakId, kontraks, kontrak]);
+
   const khsResolution = useMemo(
-    () => resolveDesignatorsForKontrak(designators, kontrak?.id),
-    [designators, kontrak?.id]
+    () => resolveDesignatorsForKontrak(designators, effectiveKontrak?.id),
+    [designators, effectiveKontrak?.id]
   );
 
   const pickerDesignators = useMemo(() => {
@@ -291,33 +312,90 @@ export function LopBoqTab({
         </Card>
 
         {/* Designator KHS Picker */}
-        <div className="space-y-1.5">
-          {kontrak && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant={khsResolution.hasKhsSpecific ? "secondary" : "outline"}>
-                  {khsResolution.hasKhsSpecific
-                    ? `Harga KHS ${kontrak.noKhs} (${khsResolution.khsDesignators.length} item)`
-                    : `KHS ${kontrak.noKhs} belum punya daftar khusus (pakai Standar/Umum)`}
-                </Badge>
-                <Link
-                  href={`/master-data/designator?khs=${encodeURIComponent(kontrak.id)}`}
-                  className="text-primary hover:underline"
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                KHS / Daftar Harga:
+              </span>
+              <div className="w-64">
+                <Select
+                  value={boqKontrakId || "AUTO"}
+                  onValueChange={(v) => {
+                    const val = String(v || "AUTO");
+                    const nextId = val === "AUTO" ? "" : val;
+                    onChangeBoqKontrakId?.(nextId);
+                    if (draftRows.length > 0) {
+                      const label =
+                        nextId === "__UMUM__"
+                          ? "Standar / Umum"
+                          : nextId
+                            ? kontraks.find((k) => k.id === nextId)?.noKhs || "KHS terpilih"
+                            : kontrak
+                              ? `Kontrak LOP (${kontrak.noKhs})`
+                              : "Standar / Umum";
+                      toast.info(
+                        `Daftar harga diubah ke ${label}. Klik "Sinkronkan Harga" jika ingin memperbarui harga baris BOQ yang sudah ada.`
+                      );
+                    }
+                  }}
                 >
-                  Atur Designator KHS
-                </Link>
+                  <SelectTrigger size="sm" className="h-7 bg-background text-xs">
+                    <SelectValue>
+                      {boqKontrakId === "__UMUM__"
+                        ? "Standar / Umum (Tanpa KHS)"
+                        : boqKontrakId
+                          ? (() => {
+                              const k = kontraks.find((x) => x.id === boqKontrakId);
+                              return k ? `${k.noKhs} — ${k.judul}` : "KHS Terpilih";
+                            })()
+                          : `Ikuti Kontrak LOP (${kontrak ? kontrak.noKhs : "Standar/Umum"})`}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="AUTO">
+                      Ikuti Kontrak LOP ({kontrak ? kontrak.noKhs : "Standar/Umum"})
+                    </SelectItem>
+                    <SelectItem value="__UMUM__">
+                      Standar / Umum ({khsResolution.umumDesignators.length} item)
+                    </SelectItem>
+                    {kontraks.map((k) => {
+                      const count = designators.filter((d) => (d.kontrakId || "") === k.id).length;
+                      return (
+                        <SelectItem key={k.id} value={k.id}>
+                          {k.noKhs} — {k.judul} ({count} item)
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
               </div>
-              {khsResolution.hasKhsSpecific && khsResolution.umumDesignators.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setIncludeUmum((prev) => !prev)}
-                  className="text-primary hover:underline"
-                >
-                  {includeUmum ? "Hanya tampilkan KHS ini" : "Sertakan Designator Standar"}
-                </button>
+              {effectiveKontrak && (
+                <>
+                  <Badge variant={khsResolution.hasKhsSpecific ? "secondary" : "outline"}>
+                    {khsResolution.hasKhsSpecific
+                      ? `Harga KHS ${effectiveKontrak.noKhs} (${khsResolution.khsDesignators.length} item)`
+                      : `KHS ${effectiveKontrak.noKhs} belum punya daftar khusus (pakai Standar/Umum)`}
+                  </Badge>
+                  <Link
+                    href={`/master-data/designator?khs=${encodeURIComponent(effectiveKontrak.id)}`}
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    Atur Designator KHS
+                  </Link>
+                </>
               )}
             </div>
-          )}
+            {khsResolution.hasKhsSpecific && khsResolution.umumDesignators.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIncludeUmum((prev) => !prev)}
+                className="text-[11px] text-primary hover:underline"
+              >
+                {includeUmum ? "Hanya tampilkan KHS ini" : "Sertakan Designator Standar"}
+              </button>
+            )}
+          </div>
 
           <div className="relative">
           <div className="flex gap-2">
@@ -416,7 +494,7 @@ export function LopBoqTab({
                   >
                     <div className="min-w-0">
                       <span className="font-mono font-semibold">{d.code}</span>
-                      {!d.kontrakId && kontrak && khsResolution.hasKhsSpecific && (
+                      {!d.kontrakId && effectiveKontrak && khsResolution.hasKhsSpecific && (
                         <span className="ml-1.5 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
                           Standar
                         </span>

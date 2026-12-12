@@ -272,6 +272,7 @@ export interface LopProjectDetail {
   kmlFiles: LopUploadedAsset[];
   kmlPlanFiles?: LopUploadedAsset[];
   mancoreFiles: LopUploadedAsset[];
+  boqKontrakId?: string;
   boqRows: LopBoqRow[];
   boqAttachments: LopUploadedAsset[];
   formOpmFiles: LopUploadedAsset[];

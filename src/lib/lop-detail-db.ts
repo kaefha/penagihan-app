@@ -174,6 +174,7 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
       kmlFiles: Array.isArray(parsed.kmlFiles) ? parsed.kmlFiles : [],
       kmlPlanFiles: Array.isArray(parsed.kmlPlanFiles) ? parsed.kmlPlanFiles : [],
       mancoreFiles: Array.isArray(parsed.mancoreFiles) ? parsed.mancoreFiles : [],
+      boqKontrakId: typeof parsed.boqKontrakId === "string" ? parsed.boqKontrakId : undefined,
       boqRows: Array.isArray(parsed.boqRows) ? parsed.boqRows : [],
       boqAttachments: Array.isArray(parsed.boqAttachments) ? parsed.boqAttachments : [],
       formOpmFiles: Array.isArray(parsed.formOpmFiles) ? parsed.formOpmFiles : [],
@@ -236,7 +237,10 @@ export async function syncDesignatorToSavedLopDetails(
     const sp = lop?.suratPesananId
       ? db.suratPesanans.find((s) => s.id === lop.suratPesananId)
       : undefined;
-    const lopKontrak = lop?.kontrakId || sp?.kontrakId || "";
+    const lopKontrak =
+      detail.boqKontrakId === "__UMUM__"
+        ? ""
+        : detail.boqKontrakId || lop?.kontrakId || sp?.kontrakId || "";
 
     // Pastikan designator khusus KHS tidak menimpa LOP dari KHS lain
     if (desKontrak && lopKontrak && desKontrak !== lopKontrak) continue;

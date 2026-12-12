@@ -23,8 +23,8 @@ export async function removeTempWorkDir(dir: string): Promise<void> {
 export async function runCadEngine<T>(args: string[]): Promise<T> {
   try {
     const { stdout } = await execFileAsync("python", [SCRIPT_PATH, ...args], {
-      maxBuffer: 25 * 1024 * 1024,
-      timeout: 90000,
+      maxBuffer: 50 * 1024 * 1024,
+      timeout: 180000,
     });
     const parsed = JSON.parse(stdout) as T & { ok?: boolean; error?: string };
     if (parsed && typeof parsed === "object" && parsed.ok === false && parsed.error) {

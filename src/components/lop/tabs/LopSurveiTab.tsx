@@ -38,6 +38,7 @@ export function LopSurveiTab({
   lopId,
   lopName,
   kontrak,
+  kontraks = [],
   designators,
   detail,
   onSaveDetailPatch,
@@ -46,6 +47,7 @@ export function LopSurveiTab({
   lopId: string;
   lopName: string;
   kontrak?: MasterKontrak | null;
+  kontraks?: MasterKontrak[];
   designators: MasterDesignator[];
   detail: LopProjectDetail;
   onSaveDetailPatch: (patch: Partial<LopProjectDetail>) => Promise<void>;
@@ -101,6 +103,9 @@ export function LopSurveiTab({
           lopId={lopId}
           lopName={lopName}
           kontrak={kontrak}
+          kontraks={kontraks}
+          boqKontrakId={detail.boqKontrakId}
+          onChangeBoqKontrakId={(nextId) => void onSaveDetailPatch({ boqKontrakId: nextId })}
           designators={designators}
           boqRows={detail.boqRows}
           boqAttachments={detail.boqAttachments}
