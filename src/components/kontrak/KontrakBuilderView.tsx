@@ -512,12 +512,15 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
                   </p>
                 </div>
 
-                <div className="my-3 flex min-h-40 items-center justify-center overflow-hidden rounded-lg border bg-background">
+                <div className="my-3 flex min-h-40 items-center justify-center overflow-hidden rounded-lg border bg-background p-2">
                   {draft.ktpImagePath ? (
                     <img
                       src={draft.ktpImagePath}
                       alt="KTP Mandor"
-                      className="max-h-44 w-full object-contain"
+                      style={{
+                        width: `${Math.min(100, Math.round(((draft.ktpWidthCm ?? 8) / 14) * 100))}%`,
+                      }}
+                      className="max-h-56 object-contain transition-all"
                     />
                   ) : (
                     <div className="flex flex-col items-center gap-1.5 p-4 text-center text-xs text-muted-foreground">
@@ -526,6 +529,33 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
                     </div>
                   )}
                 </div>
+
+                {draft.ktpImagePath && (
+                  <div className="mb-3 space-y-1.5 rounded-lg border bg-background px-3 py-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-muted-foreground">
+                        Ukuran Foto KTP di Dokumen
+                      </span>
+                      <span className="font-semibold tabular-nums">
+                        {(draft.ktpWidthCm ?? 8).toFixed(1)} cm
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={3}
+                      max={14}
+                      step={0.5}
+                      value={draft.ktpWidthCm ?? 8}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          ktpWidthCm: Number(e.target.value),
+                        })
+                      }
+                      className="h-1.5 w-full cursor-pointer accent-primary"
+                    />
+                  </div>
+                )}
 
                 <div className="flex items-center gap-2">
                   <input

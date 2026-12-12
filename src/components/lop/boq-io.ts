@@ -1,4 +1,9 @@
-import type { LopBoqRow, MasterDesignator } from "@/types/opname";
+import type {
+  LopAanwijzingType,
+  LopBoqRow,
+  LopCommcaseItem,
+  MasterDesignator,
+} from "@/types/opname";
 import {
   escapeCsvCell,
   parseNumberLoose,
@@ -93,6 +98,163 @@ export function computeBoqTotals(rows: LopBoqRow[]): BoqTotalsSummary {
     jasa: Math.round(jasa),
     total: Math.round(material + jasa),
     aktualRowsCount,
+  };
+}
+
+/**
+ * Hitung total nilai BOQ PO/DRM (Material, Jasa, dan Gabungan) dari baris BOQ terstruktur.
+ */
+export function computeBoqDrmTotals(rows: LopBoqRow[]): {
+  material: number;
+  jasa: number;
+  total: number;
+} {
+  let material = 0;
+  let jasa = 0;
+
+  for (const row of rows) {
+    const qty = Number(row.drm || 0);
+    material += qty * Number(row.hargaMaterial || 0);
+    jasa += qty * Number(row.hargaJasa || 0);
+  }
+
+  return {
+    material: Math.round(material),
+    jasa: Math.round(jasa),
+    total: Math.round(material + jasa),
+  };
+}
+
+function formatRpPlain(value: number): string {
+  return `Rp${Math.round(value).toLocaleString("id-ID")}`;
+}
+
+export interface AanwijzingSummaryInput {
+  type: LopAanwijzingType;
+  idIhld?: string;
+  lopName: string;
+  nilaiAwal: number;
+  nilaiAanwijzing: number;
+  portPlan: number;
+  portAanwijzing: number;
+  commcaseItems: LopCommcaseItem[];
+}
+
+export interface AanwijzingSummaryComputed {
+  nilaiAwal: number;
+  nilaiAanwijzing: number;
+  cppPlan: number;
+  cppAanwijzing: number;
+  totalPreliminary: number;
+  boqTotalAanwijzing: number;
+  nominalKenaikan: number;
+  persenKenaikan: number;
+  copyText: string;
+}
+
+/**
+ * Hitung ringkasan kenaikan nilai PO (DRM) vs Survei (Aktual) beserta detail Commcase
+ * dan susun teks siap salin untuk format FBB maupun MBB.
+ */
+export function buildAanwijzingSummary(
+  input: AanwijzingSummaryInput
+): AanwijzingSummaryComputed {
+  const nilaiAwal = Math.round(input.nilaiAwal || 0);
+  const nilaiAanwijzing = Math.round(input.nilaiAanwijzing || 0);
+  const portPlan = Math.max(0, Math.round(input.portPlan || 0));
+  const portAanwijzing = Math.max(0, Math.round(input.portAanwijzing || 0));
+
+  const cppPlan = portPlan > 0 ? Math.round(nilaiAwal / portPlan) : 0;
+  const cppAanwijzing =
+    portAanwijzing > 0 ? Math.round(nilaiAanwijzing / portAanwijzing) : 0;
+
+  const totalPreliminary = Math.round(
+    input.commcaseItems.reduce(
+      (sum, item) => sum + Math.max(0, Number(item.nominal) || 0),
+      0
+    )
+  );
+  const boqTotalAanwijzing = nilaiAanwijzing + totalPreliminary;
+  const nominalKenaikan = nilaiAanwijzing - nilaiAwal;
+  const persenKenaikan =
+    nilaiAwal > 0 ? Math.round((nominalKenaikan / nilaiAwal) * 100) : 0;
+
+  const isTurun = nominalKenaikan < 0;
+  const arrow = isTurun ? "🔻" : "🔺";
+  const absPersen = Math.abs(persenKenaikan);
+
+  if (input.type === "FBB") {
+    const ihldPart = (input.idIhld || "").trim() || "-";
+    const prelimLines = input.commcaseItems.map(
+      (item, idx) =>
+        `${idx + 1}. ${item.judul.trim() || `Commcase ${idx + 1}`} = ${formatRpPlain(item.nominal || 0)}`
+    );
+    prelimLines.push(
+      `${prelimLines.length + 1}. Total Preliminary = ${formatRpPlain(totalPreliminary)}`
+    );
+
+    const copyText = [
+      "FBB",
+      `ID IHLD/LOP: ${ihldPart}/ ${input.lopName}`,
+      `Nilai Awal : ${formatRpPlain(nilaiAwal)}`,
+      `Port Plan : ${portPlan}`,
+      `CPP Plan : ${formatRpPlain(cppPlan)}`,
+      `Nilai Hasil Aanwijzing : ${formatRpPlain(nilaiAanwijzing)}`,
+      `Port Aanwijzing : ${portAanwijzing}`,
+      `Nilai CPP Aanwijzing : ${formatRpPlain(cppAanwijzing)}`,
+      "",
+      "*Biaya Preliminary*",
+      ...prelimLines,
+      "",
+      `BoQ Total Aanwijzing : ${formatRpPlain(boqTotalAanwijzing)}`,
+      `Nominal Kenaikan : ${formatRpPlain(nominalKenaikan)}`,
+      `Kenaikan RAB : ${isTurun ? "Turun" : "Naik"} ${arrow}${absPersen}%`,
+    ].join("\n");
+
+    return {
+      nilaiAwal,
+      nilaiAanwijzing,
+      cppPlan,
+      cppAanwijzing,
+      totalPreliminary,
+      boqTotalAanwijzing,
+      nominalKenaikan,
+      persenKenaikan,
+      copyText,
+    };
+  }
+
+  const prelimLines =
+    input.commcaseItems.length > 0
+      ? input.commcaseItems.map(
+          (item, idx) =>
+            `${item.judul.trim() || `Commcase ${idx + 1}`} = ${formatRpPlain(item.nominal || 0)}`
+        )
+      : [`Total Preliminary = ${formatRpPlain(0)}`];
+
+  const copyText = [
+    "MBB",
+    `*LOP:* ${input.lopName}`,
+    `Nilai Awal : ${formatRpPlain(nilaiAwal)}`,
+    `Nilai Hasil Aanwijzing : ${formatRpPlain(nilaiAanwijzing)}`,
+    "",
+    "Biaya Preliminary",
+    ...prelimLines,
+    `BoQ Total Aanwijzing : ${formatRpPlain(boqTotalAanwijzing)}`,
+    `Nominal Kenaikan : ${formatRpPlain(nominalKenaikan)}`,
+    `Kenaikan RAB : ${arrow}${absPersen}%`,
+  ].join("\n");
+
+  return {
+    nilaiAwal,
+    nilaiAanwijzing,
+    cppPlan,
+    cppAanwijzing,
+    totalPreliminary,
+    boqTotalAanwijzing,
+    nominalKenaikan,
+    persenKenaikan,
+    copyText,
   };
 }
 

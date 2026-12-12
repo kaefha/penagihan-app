@@ -22,6 +22,7 @@ import {
   Loader2,
   MapPin,
   Pencil,
+  Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -52,6 +53,7 @@ import { createDefaultEvidentPekerjaanTasks } from "./lop-helpers";
 import { LopAssetGallery } from "./tabs/LopAssetGallery";
 import { LopBoqTab } from "./tabs/LopBoqTab";
 import { LopChecklistTab } from "./tabs/LopChecklistTab";
+import { LopCommcaseTab } from "./tabs/LopCommcaseTab";
 import { LopDetailLocationTab } from "./tabs/LopDetailLocationTab";
 import {
   LopInfoEvidenceTab,
@@ -81,6 +83,7 @@ interface LopMenuGroup {
 const STATIC_GENERAL_ITEMS: readonly LopMenuItem[] = [
   { value: "detail-lokasi", label: "Detail Lokasi", icon: MapPin },
   { value: "checklist", label: "Checklist", icon: ListChecks },
+  { value: "commcase", label: "Commcase", icon: Wallet },
 ];
 
 const STATIC_EVIDENCE_ITEMS: readonly LopMenuItem[] = [
@@ -348,6 +351,10 @@ export function LopDetailView({ lopId }: { lopId: string }) {
     );
 
     return {
+      commcase:
+        (detail.commcaseItems?.length ?? 0) > 0
+          ? String(detail.commcaseItems!.length)
+          : "",
       survei: `${surveiFilled}/4`,
       "evident-pekerjaan": pekerjaanPhotos > 0 ? String(pekerjaanPhotos) : "",
       "evident-pasca": pascaPhotos > 0 ? String(pascaPhotos) : "",
@@ -661,6 +668,16 @@ export function LopDetailView({ lopId }: { lopId: string }) {
           <LopChecklistTab detail={detail} onSelectTab={handleSelectTab} />
         </TabsContent>
 
+        <TabsContent value="commcase" className="mt-0">
+          <LopCommcaseTab
+            lopId={lop.id}
+            commcaseItems={detail.commcaseItems ?? []}
+            onSaveCommcaseItems={(commcaseItems) =>
+              saveDetailPatch({ commcaseItems })
+            }
+          />
+        </TabsContent>
+
         <TabsContent value="evident-pekerjaan" className="mt-0 space-y-3">
           {renderSectionHeader("evident-pekerjaan", "Evidence Pekerjaan")}
           <LopEvidentPekerjaanTab
@@ -737,6 +754,7 @@ export function LopDetailView({ lopId }: { lopId: string }) {
           <LopBoqTab
             lopId={lop.id}
             lopName={lop.name}
+            idIhld={lop.idIhld}
             kontrak={kontrak}
             kontraks={data.kontraks}
             boqKontrakId={detail.boqKontrakId}
@@ -744,8 +762,14 @@ export function LopDetailView({ lopId }: { lopId: string }) {
             designators={data.designators}
             boqRows={detail.boqRows}
             boqAttachments={detail.boqAttachments}
+            commcaseItems={detail.commcaseItems ?? []}
+            boqSummaryConfig={detail.boqSummaryConfig}
             onSaveBoqRows={handleSaveBoqRows}
             onSaveBoqAttachments={(assets) => saveDetailPatch({ boqAttachments: assets })}
+            onSaveBoqSummaryConfig={(boqSummaryConfig) =>
+              saveDetailPatch({ boqSummaryConfig })
+            }
+            onOpenCommcase={() => setActiveTab("commcase")}
           />
         </TabsContent>
 

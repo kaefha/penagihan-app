@@ -20,6 +20,7 @@ export const ALLOWED_UPLOAD_BUCKETS = new Set([
   "abd",
   "nde-ut",
   "evident-ut",
+  "commcase",
 ]);
 
 /**
@@ -38,6 +39,12 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
       extraFields: [],
     },
     evidenceSectionHeaders: {},
+    commcaseItems: [],
+    boqSummaryConfig: {
+      type: "FBB",
+      portPlan: 0,
+      portAanwijzing: 0,
+    },
     opmConfig: {
       pekerjaanType: "BARU",
       kategori: "ODP",
@@ -144,6 +151,16 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
         parsed.evidenceSectionHeaders && typeof parsed.evidenceSectionHeaders === "object"
           ? parsed.evidenceSectionHeaders
           : {},
+      commcaseItems: Array.isArray(parsed.commcaseItems) ? parsed.commcaseItems : [],
+      boqSummaryConfig:
+        parsed.boqSummaryConfig &&
+        (parsed.boqSummaryConfig.type === "FBB" || parsed.boqSummaryConfig.type === "MBB")
+          ? {
+              type: parsed.boqSummaryConfig.type,
+              portPlan: Number(parsed.boqSummaryConfig.portPlan ?? 0) || 0,
+              portAanwijzing: Number(parsed.boqSummaryConfig.portAanwijzing ?? 0) || 0,
+            }
+          : { type: "FBB", portPlan: 0, portAanwijzing: 0 },
       tokenOverrides:
         parsed.tokenOverrides && typeof parsed.tokenOverrides === "object" && !Array.isArray(parsed.tokenOverrides)
           ? parsed.tokenOverrides

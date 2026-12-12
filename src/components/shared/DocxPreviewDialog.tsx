@@ -168,7 +168,7 @@ export function DocxPreviewDialog({
 
           <div
             ref={containerRef}
-            className="min-h-[400px] text-zinc-900 [&_.docx-wrapper]:!bg-transparent [&_.docx-wrapper]:!p-4 [&_.docx-wrapper>section.docx]:!shadow-md [&_.docx_img]:!inline-block [&_.docx_img]:!max-w-none [&_.docx_svg]:!max-w-none"
+            className="min-h-[400px] text-zinc-900 [&_.docx-wrapper]:!flex [&_.docx-wrapper]:!flex-col [&_.docx-wrapper]:!items-center [&_.docx-wrapper]:!gap-6 [&_.docx-wrapper]:!bg-transparent [&_.docx-wrapper]:!p-4 [&_.docx-wrapper>section.docx]:!mb-0 [&_.docx-wrapper>section.docx]:!border [&_.docx-wrapper>section.docx]:!border-zinc-300 [&_.docx-wrapper>section.docx]:!shadow-md [&_.docx_img]:!inline-block [&_.docx_img]:!max-w-none [&_.docx_svg]:!max-w-none"
             style={{
               visibility: loading || errorMsg || pdfBlobUrl ? "hidden" : "visible",
               position: loading || errorMsg || pdfBlobUrl ? "absolute" : "relative",

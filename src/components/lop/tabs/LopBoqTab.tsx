@@ -2,10 +2,25 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Loader2, Plus, RefreshCw, Save, Search, Trash2, Upload } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import type {
+  LopAanwijzingType,
   LopBoqRow,
+  LopBoqSummaryConfig,
+  LopCommcaseItem,
   LopUploadedAsset,
   MasterDesignator,
   MasterKontrak,
@@ -24,17 +39,21 @@ import {
 import { formatRp } from "@/components/master-data/master-helpers";
 import { TablePagination, usePagination } from "@/components/shared/TableSortFilter";
 import {
+  buildAanwijzingSummary,
+  computeBoqDrmTotals,
   computeBoqTotals,
   downloadBoqTemplateCsv,
   parseBoqImportFile,
   resolveDesignatorPrices,
   resolveDesignatorsForKontrak,
 } from "../boq-io";
+import { Label } from "@/components/ui/label";
 import { LopAssetGallery } from "./LopAssetGallery";
 
 interface LopBoqTabProps {
   lopId: string;
   lopName: string;
+  idIhld?: string;
   kontrak?: MasterKontrak | null;
   kontraks?: MasterKontrak[];
   boqKontrakId?: string;
@@ -42,8 +61,12 @@ interface LopBoqTabProps {
   designators: MasterDesignator[];
   boqRows: LopBoqRow[];
   boqAttachments: LopUploadedAsset[];
+  commcaseItems?: LopCommcaseItem[];
+  boqSummaryConfig?: LopBoqSummaryConfig;
   onSaveBoqRows: (rows: LopBoqRow[]) => Promise<void>;
   onSaveBoqAttachments: (assets: LopUploadedAsset[]) => Promise<void>;
+  onSaveBoqSummaryConfig?: (config: LopBoqSummaryConfig) => Promise<void>;
+  onOpenCommcase?: () => void;
 }
 
 /**
@@ -52,6 +75,7 @@ interface LopBoqTabProps {
 export function LopBoqTab({
   lopId,
   lopName,
+  idIhld,
   kontrak,
   kontraks = [],
   boqKontrakId = "",
@@ -59,8 +83,12 @@ export function LopBoqTab({
   designators,
   boqRows,
   boqAttachments,
+  commcaseItems = [],
+  boqSummaryConfig,
   onSaveBoqRows,
   onSaveBoqAttachments,
+  onSaveBoqSummaryConfig,
+  onOpenCommcase,
 }: LopBoqTabProps) {
   const [draftRows, setDraftRows] = useState<LopBoqRow[]>(boqRows);
   const [dirty, setDirty] = useState(false);
@@ -69,11 +97,28 @@ export function LopBoqTab({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [includeUmum, setIncludeUmum] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [summaryType, setSummaryType] = useState<LopAanwijzingType>(
+    boqSummaryConfig?.type ?? "FBB"
+  );
+  const [portPlan, setPortPlan] = useState<number>(
+    boqSummaryConfig?.portPlan ?? 0
+  );
+  const [portAanwijzing, setPortAanwijzing] = useState<number>(
+    boqSummaryConfig?.portAanwijzing ?? 0
+  );
+  const [savingSummary, setSavingSummary] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   useEffect(() => {
     setDraftRows(boqRows);
     setDirty(false);
   }, [boqRows, lopId]);
+
+  useEffect(() => {
+    setSummaryType(boqSummaryConfig?.type ?? "FBB");
+    setPortPlan(boqSummaryConfig?.portPlan ?? 0);
+    setPortAanwijzing(boqSummaryConfig?.portAanwijzing ?? 0);
+  }, [boqSummaryConfig, lopId]);
 
   const effectiveKontrak = useMemo(() => {
     if (boqKontrakId === "__UMUM__") return null;
@@ -107,7 +152,56 @@ export function LopBoqTab({
   }, [pickerDesignators, searchQuery]);
 
   const totals = useMemo(() => computeBoqTotals(draftRows), [draftRows]);
+  const drmTotals = useMemo(() => computeBoqDrmTotals(draftRows), [draftRows]);
+  const aanwijzingSummary = useMemo(
+    () =>
+      buildAanwijzingSummary({
+        type: summaryType,
+        idIhld,
+        lopName,
+        nilaiAwal: drmTotals.total,
+        nilaiAanwijzing: totals.total,
+        portPlan,
+        portAanwijzing,
+        commcaseItems,
+      }),
+    [
+      summaryType,
+      idIhld,
+      lopName,
+      drmTotals.total,
+      totals.total,
+      portPlan,
+      portAanwijzing,
+      commcaseItems,
+    ]
+  );
   const boqPage = usePagination(draftRows, 10);
+
+  async function persistSummaryConfig(next: LopBoqSummaryConfig) {
+    if (!onSaveBoqSummaryConfig) return;
+    setSavingSummary(true);
+    try {
+      await onSaveBoqSummaryConfig(next);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal menyimpan konfigurasi."
+      );
+    } finally {
+      setSavingSummary(false);
+    }
+  }
+
+  async function handleCopySummary() {
+    try {
+      await navigator.clipboard.writeText(aanwijzingSummary.copyText);
+      setCopiedSummary(true);
+      toast.success(`Ringkasan ${summaryType} berhasil disalin.`);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    } catch {
+      toast.error("Gagal menyalin ke clipboard.");
+    }
+  }
 
   function addDesignatorRow(designator: MasterDesignator) {
     const prices = resolveDesignatorPrices(designator);
@@ -668,6 +762,245 @@ export function LopBoqTab({
 
         <TablePagination {...boqPage.paginationProps} />
       </div>
+
+      {/* Kenaikan Nilai PO (DRM) vs Survei (Aktual) & Detail Commcase */}
+      <Card className="gap-0 py-0">
+        <CardContent className="space-y-4 p-4">
+          <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold">
+                  Kenaikan Nilai PO (DRM) vs Survei (Aktual)
+                </h3>
+                <Badge variant="outline" className="text-[11px]">
+                  {summaryType}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Nilai Awal diambil dari total BOQ DRM, Hasil Aanwijzing dari total
+                BOQ Aktual, dan Biaya Preliminary dari tab Commcase.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-md border bg-muted/40 p-0.5">
+                {(["FBB", "MBB"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    disabled={savingSummary}
+                    onClick={() => {
+                      setSummaryType(mode);
+                      void persistSummaryConfig({
+                        type: mode,
+                        portPlan,
+                        portAanwijzing,
+                      });
+                    }}
+                    className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
+                      summaryType === mode
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleCopySummary()}
+              >
+                {copiedSummary ? (
+                  <Check className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                {copiedSummary ? "Tersalin" : `Copy ${summaryType}`}
+              </Button>
+            </div>
+          </div>
+
+          {summaryType === "FBB" && (
+            <div className="grid gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="boq-port-plan" className="text-xs">
+                  Port Plan
+                </Label>
+                <Input
+                  id="boq-port-plan"
+                  type="number"
+                  min={0}
+                  value={portPlan || ""}
+                  placeholder="0"
+                  onChange={(e) =>
+                    setPortPlan(Math.max(0, Math.round(Number(e.target.value) || 0)))
+                  }
+                  onBlur={() =>
+                    void persistSummaryConfig({
+                      type: summaryType,
+                      portPlan,
+                      portAanwijzing,
+                    })
+                  }
+                  className="h-8 text-xs tabular-nums"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="boq-port-aanwijzing" className="text-xs">
+                  Port Aanwijzing
+                </Label>
+                <Input
+                  id="boq-port-aanwijzing"
+                  type="number"
+                  min={0}
+                  value={portAanwijzing || ""}
+                  placeholder="0"
+                  onChange={(e) =>
+                    setPortAanwijzing(
+                      Math.max(0, Math.round(Number(e.target.value) || 0))
+                    )
+                  }
+                  onBlur={() =>
+                    void persistSummaryConfig({
+                      type: summaryType,
+                      portPlan,
+                      portAanwijzing,
+                    })
+                  }
+                  className="h-8 text-xs tabular-nums"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-md border bg-muted/20 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    Nilai Awal (PO / DRM)
+                  </p>
+                  <p className="mt-0.5 font-semibold tabular-nums">
+                    {formatRp(aanwijzingSummary.nilaiAwal)}
+                  </p>
+                </div>
+                <div className="rounded-md border bg-muted/20 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    Nilai Hasil Aanwijzing (Survei / Aktual)
+                  </p>
+                  <p className="mt-0.5 font-semibold tabular-nums">
+                    {formatRp(aanwijzingSummary.nilaiAanwijzing)}
+                  </p>
+                </div>
+                {summaryType === "FBB" && (
+                  <>
+                    <div className="rounded-md border bg-muted/20 p-2.5">
+                      <p className="text-[11px] text-muted-foreground">
+                        CPP Plan
+                      </p>
+                      <p className="mt-0.5 font-semibold tabular-nums">
+                        {formatRp(aanwijzingSummary.cppPlan)}
+                      </p>
+                    </div>
+                    <div className="rounded-md border bg-muted/20 p-2.5">
+                      <p className="text-[11px] text-muted-foreground">
+                        Nilai CPP Aanwijzing
+                      </p>
+                      <p className="mt-0.5 font-semibold tabular-nums">
+                        {formatRp(aanwijzingSummary.cppAanwijzing)}
+                      </p>
+                    </div>
+                  </>
+                )}
+                <div className="rounded-md border bg-muted/20 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    Total Preliminary (Commcase)
+                  </p>
+                  <p className="mt-0.5 font-semibold tabular-nums">
+                    {formatRp(aanwijzingSummary.totalPreliminary)}
+                  </p>
+                </div>
+                <div className="rounded-md border bg-muted/20 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    BoQ Total Aanwijzing
+                  </p>
+                  <p className="mt-0.5 font-semibold text-primary tabular-nums">
+                    {formatRp(aanwijzingSummary.boqTotalAanwijzing)}
+                  </p>
+                </div>
+                <div className="rounded-md border bg-muted/20 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    Nominal Kenaikan
+                  </p>
+                  <p className="mt-0.5 font-semibold tabular-nums">
+                    {formatRp(aanwijzingSummary.nominalKenaikan)}
+                  </p>
+                </div>
+                <div className="rounded-md border bg-muted/20 p-2.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    Kenaikan RAB
+                  </p>
+                  <p className="mt-0.5 font-semibold tabular-nums">
+                    {aanwijzingSummary.nominalKenaikan < 0 ? "Turun 🔻" : "Naik 🔺"}
+                    {Math.abs(aanwijzingSummary.persenKenaikan)}%
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 rounded-md border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold">
+                    Rincian Commcase / Biaya Preliminary ({commcaseItems.length})
+                  </p>
+                  {onOpenCommcase && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={onOpenCommcase}
+                    >
+                      <ExternalLink className="mr-1 h-3 w-3" />
+                      Kelola Commcase
+                    </Button>
+                  )}
+                </div>
+                {commcaseItems.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Belum ada data Commcase di LOP ini.
+                  </p>
+                ) : (
+                  <ul className="space-y-1 text-xs">
+                    {commcaseItems.map((item, idx) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate text-muted-foreground">
+                          {idx + 1}. {item.judul.trim() || `Commcase ${idx + 1}`}
+                        </span>
+                        <span className="shrink-0 font-medium tabular-nums">
+                          {formatRp(item.nominal || 0)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs">Preview Teks Copy ({summaryType})</Label>
+              <pre className="max-h-80 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+                {aanwijzingSummary.copyText}
+              </pre>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Lampiran BOQ (Lama) */}
       <LopAssetGallery

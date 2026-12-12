@@ -256,10 +256,30 @@ export interface LopSectionEvidenceHeaderConfig extends LopEvidenceHeaderConfig 
   useInfoEvidence: boolean;
 }
 
+export interface LopCommcaseItem {
+  id: string;
+  judul: string;
+  nominal: number;
+  tanggalPenyerahan?: string;
+  penanggungJawab?: string;
+  catatan: string;
+  evidences: LopUploadedAsset[];
+}
+
+export type LopAanwijzingType = "FBB" | "MBB";
+
+export interface LopBoqSummaryConfig {
+  type: LopAanwijzingType;
+  portPlan?: number;
+  portAanwijzing?: number;
+}
+
 export interface LopProjectDetail {
   lopId: string;
   infoEvidenceHeader?: LopEvidenceHeaderConfig;
   evidenceSectionHeaders?: Record<string, LopSectionEvidenceHeaderConfig>;
+  commcaseItems?: LopCommcaseItem[];
+  boqSummaryConfig?: LopBoqSummaryConfig;
   opmConfig: LopOpmConfig;
   opmGroups: LopOdpGroup[];
   evidentPekerjaan: LopUploadedAsset[];
@@ -339,6 +359,7 @@ export interface KontrakSectionConfig {
   introParagraph?: string;
   outroParagraph?: string;
   items: string[];
+  designatorPricingMode?: "adjustment" | "fixed";
   adjustmentPercent?: number;
   designatorRows?: KontrakDesignatorRow[];
   supportRows?: KontrakSupportCostRow[];
@@ -362,6 +383,7 @@ export interface KontrakDocumentRecord {
   mandorRek: string;
   mandorAlamat: string;
   ktpImagePath?: string;
+  ktpWidthCm?: number;
   introText: string;
   closingText: string;
   placeAndDate: string;

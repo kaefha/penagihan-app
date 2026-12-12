@@ -90,6 +90,24 @@ function drawingXml(rId: string, docPrId: number, name: string, cx: number, cy: 
   return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="${escapeXml(name)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
 
+/**
+ * Gambar mengambang (In Front of Text) di pojok kanan atas halaman A4.
+ */
+function floatingTopRightDrawingXml(
+  rId: string,
+  docPrId: number,
+  name: string,
+  cx: number,
+  cy: number,
+  insetCm = 0.6
+): string {
+  const EMU_PER_CM = 360000;
+  const A4_WIDTH_EMU = 21.0 * EMU_PER_CM;
+  const posX = Math.max(0, Math.round(A4_WIDTH_EMU - insetCm * EMU_PER_CM - cx));
+  const posY = Math.round(insetCm * EMU_PER_CM);
+  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${posX}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${posY}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${docPrId}" name="${escapeXml(name)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+}
+
 function decodeHtmlEntities(raw: string): string {
   return raw
     .replace(/&nbsp;/gi, " ")
@@ -240,10 +258,15 @@ function cellXml(
   return `<w:tc><w:tcPr><w:tcW w:w="${widthDxa}" w:type="dxa"/>${span}${tcBorders}${shd}${vAlign}<w:tcMar><w:top w:w="50" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar></w:tcPr>${contentXml}</w:tc>`;
 }
 
-function tableXml(rowsXml: string[], colWidths: number[]): string {
+function tableXml(
+  rowsXml: string[],
+  colWidths: number[],
+  opts?: { indentDxa?: number }
+): string {
   const grid = colWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join("");
   const totalW = colWidths.reduce((a, b) => a + b, 0);
-  return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml.join("")}</w:tbl>`;
+  const ind = opts?.indentDxa ? `<w:tblInd w:w="${opts.indentDxa}" w:type="dxa"/>` : "";
+  return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/>${ind}<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml.join("")}</w:tbl>`;
 }
 
 function renderSectionBodyXml(
@@ -330,71 +353,132 @@ function renderSectionBodyXml(
     }
 
     const rows = section.designatorRows ?? [];
-    const pct = section.adjustmentPercent ?? 70;
-    const widths = [550, 2900, 1100, 2400, 2400];
-    const headerRow = `<w:tr>${[
-      cellXml(pXml("No", { bold: true, align: "center", sizeHalfPt: 19, spaceAfter: 0 }), widths[0], {
-        borders: "all",
-        shading: "EFEFEF",
-      }),
-      cellXml(
-        pXml("Designator", { bold: true, align: "center", sizeHalfPt: 19, spaceAfter: 0 }),
-        widths[1],
-        { borders: "all", shading: "EFEFEF" }
-      ),
-      cellXml(
-        pXml("Satuan", { bold: true, align: "center", sizeHalfPt: 19, spaceAfter: 0 }),
-        widths[2],
-        { borders: "all", shading: "EFEFEF" }
-      ),
-      cellXml(
-        pXml("Harga Satuan Jasa TIF", {
-          bold: true,
-          align: "center",
-          sizeHalfPt: 19,
-          spaceAfter: 0,
-        }),
-        widths[3],
-        { borders: "all", shading: "EFEFEF" }
-      ),
-      cellXml(
-        pXml(`Adjustment ${pct}%`, {
-          bold: true,
-          align: "center",
-          sizeHalfPt: 19,
-          spaceAfter: 0,
-        }),
-        widths[4],
-        { borders: "all", shading: "EFEFEF" }
-      ),
-    ].join("")}</w:tr>`;
-
-    const dataRows = rows.map((row, idx) => {
-      return `<w:tr>${[
-        cellXml(pXml(String(idx + 1), { align: "center", sizeHalfPt: 19, spaceAfter: 0 }), widths[0], {
+    const pricingMode = section.designatorPricingMode ?? "adjustment";
+    if (pricingMode === "fixed") {
+      const widths = [500, 5258, 1200, 2400];
+      const headerRow = `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>${[
+        cellXml(pXml("No", { bold: true, align: "center", sizeHalfPt: 18, spaceAfter: 0 }), widths[0], {
           borders: "all",
-        }),
-        cellXml(pXml(row.designator, { sizeHalfPt: 19, spaceAfter: 0 }), widths[1], {
-          borders: "all",
-        }),
-        cellXml(pXml(row.satuan, { align: "center", sizeHalfPt: 19, spaceAfter: 0 }), widths[2], {
-          borders: "all",
+          shading: "EFEFEF",
+          vAlign: "center",
         }),
         cellXml(
-          pXml(formatRp(row.hargaTif), { align: "right", sizeHalfPt: 19, spaceAfter: 0 }),
-          widths[3],
-          { borders: "all" }
+          pXml("Designator", { bold: true, align: "center", sizeHalfPt: 18, spaceAfter: 0 }),
+          widths[1],
+          { borders: "all", shading: "EFEFEF", vAlign: "center" }
         ),
         cellXml(
-          pXml(formatRp(row.hargaMandor), { align: "right", sizeHalfPt: 19, spaceAfter: 0 }),
-          widths[4],
-          { borders: "all" }
+          pXml("Satuan", { bold: true, align: "center", sizeHalfPt: 18, spaceAfter: 0 }),
+          widths[2],
+          { borders: "all", shading: "EFEFEF", vAlign: "center" }
+        ),
+        cellXml(
+          pXml("Harga Satuan", {
+            bold: true,
+            align: "center",
+            sizeHalfPt: 18,
+            spaceAfter: 0,
+          }),
+          widths[3],
+          { borders: "all", shading: "EFEFEF", vAlign: "center" }
         ),
       ].join("")}</w:tr>`;
-    });
 
-    parts.push(tableXml([headerRow, ...dataRows], widths));
-    parts.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="100"/></w:pPr></w:p>`);
+      const dataRows = rows.map((row, idx) => {
+        return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${[
+          cellXml(pXml(String(idx + 1), { align: "center", sizeHalfPt: 18, spaceAfter: 0 }), widths[0], {
+            borders: "all",
+            vAlign: "center",
+          }),
+          cellXml(pXml(row.designator, { sizeHalfPt: 18, spaceAfter: 0 }), widths[1], {
+            borders: "all",
+            vAlign: "center",
+          }),
+          cellXml(pXml(row.satuan, { align: "center", sizeHalfPt: 18, spaceAfter: 0 }), widths[2], {
+            borders: "all",
+            vAlign: "center",
+          }),
+          cellXml(
+            pXml(formatRp(row.hargaMandor), { align: "right", sizeHalfPt: 18, spaceAfter: 0 }),
+            widths[3],
+            { borders: "all", vAlign: "center" }
+          ),
+        ].join("")}</w:tr>`;
+      });
+
+      parts.push(tableXml([headerRow, ...dataRows], widths, { indentDxa: 280 }));
+      parts.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="100"/></w:pPr></w:p>`);
+    } else {
+      const pct = section.adjustmentPercent ?? 70;
+      const widths = [500, 3958, 1000, 1950, 1950];
+      const headerRow = `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>${[
+        cellXml(pXml("No", { bold: true, align: "center", sizeHalfPt: 18, spaceAfter: 0 }), widths[0], {
+          borders: "all",
+          shading: "EFEFEF",
+          vAlign: "center",
+        }),
+        cellXml(
+          pXml("Designator", { bold: true, align: "center", sizeHalfPt: 18, spaceAfter: 0 }),
+          widths[1],
+          { borders: "all", shading: "EFEFEF", vAlign: "center" }
+        ),
+        cellXml(
+          pXml("Satuan", { bold: true, align: "center", sizeHalfPt: 18, spaceAfter: 0 }),
+          widths[2],
+          { borders: "all", shading: "EFEFEF", vAlign: "center" }
+        ),
+        cellXml(
+          pXml("Harga Satuan Jasa TIF", {
+            bold: true,
+            align: "center",
+            sizeHalfPt: 18,
+            spaceAfter: 0,
+          }),
+          widths[3],
+          { borders: "all", shading: "EFEFEF", vAlign: "center" }
+        ),
+        cellXml(
+          pXml(`Adjustment ${pct}%`, {
+            bold: true,
+            align: "center",
+            sizeHalfPt: 18,
+            spaceAfter: 0,
+          }),
+          widths[4],
+          { borders: "all", shading: "EFEFEF", vAlign: "center" }
+        ),
+      ].join("")}</w:tr>`;
+
+      const dataRows = rows.map((row, idx) => {
+        return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${[
+          cellXml(pXml(String(idx + 1), { align: "center", sizeHalfPt: 18, spaceAfter: 0 }), widths[0], {
+            borders: "all",
+            vAlign: "center",
+          }),
+          cellXml(pXml(row.designator, { sizeHalfPt: 18, spaceAfter: 0 }), widths[1], {
+            borders: "all",
+            vAlign: "center",
+          }),
+          cellXml(pXml(row.satuan, { align: "center", sizeHalfPt: 18, spaceAfter: 0 }), widths[2], {
+            borders: "all",
+            vAlign: "center",
+          }),
+          cellXml(
+            pXml(formatRp(row.hargaTif), { align: "right", sizeHalfPt: 18, spaceAfter: 0 }),
+            widths[3],
+            { borders: "all", vAlign: "center" }
+          ),
+          cellXml(
+            pXml(formatRp(row.hargaMandor), { align: "right", sizeHalfPt: 18, spaceAfter: 0 }),
+            widths[4],
+            { borders: "all", vAlign: "center" }
+          ),
+        ].join("")}</w:tr>`;
+      });
+
+      parts.push(tableXml([headerRow, ...dataRows], widths, { indentDxa: 280 }));
+      parts.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="100"/></w:pPr></w:p>`);
+    }
   } else if (section.kind === "support_cost_table") {
     const rows = section.supportRows ?? [];
     if (rows.length > 0) {
@@ -473,21 +557,22 @@ export async function generateKontrakDocxBuffer(
     return entry;
   };
 
-  // 1. Logo MAI
-  let logoXml = "";
+  // 1. QR Code mengambang (In Front of Text) di pojok kanan atas dokumen
+  let headerQrRunXml = "";
   try {
-    const logoBuf = await fs.readFile(path.join(process.cwd(), "public", "logo-mai.png"));
-    const logoMedia = registerImage(logoBuf, "logo-mai.png");
-    const { cx, cy } = fitEmu(logoBuf, 2.2, 2.2);
-    logoXml = `<w:p><w:pPr><w:spacing w:after="60"/></w:pPr>${drawingXml(
-      logoMedia.rId,
+    const qrBuf = await fs.readFile(path.join(process.cwd(), "public", "qr-kontrak.png"));
+    const qrMedia = registerImage(qrBuf, "qr-kontrak.png");
+    const { cx, cy } = fitEmu(qrBuf, 2.0, 2.0);
+    headerQrRunXml = floatingTopRightDrawingXml(
+      qrMedia.rId,
       docPrCounter++,
-      "Logo MAI",
+      "QR Code Kontrak",
       cx,
-      cy
-    )}</w:p>`;
+      cy,
+      0.6
+    );
   } catch {
-    logoXml = "";
+    headerQrRunXml = "";
   }
 
   // 2. KTP Mandor image
@@ -497,7 +582,9 @@ export async function generateKontrakDocxBuffer(
     try {
       const ktpBuf = await fs.readFile(ktpDiskPath);
       const ktpMedia = registerImage(ktpBuf, ktpDiskPath);
-      const { cx, cy } = fitEmu(ktpBuf, 8.0, 5.0);
+      const ktpMaxW = Math.min(14, Math.max(3, Number(doc.ktpWidthCm) || 8.0));
+      const ktpMaxH = Math.round(ktpMaxW * 0.625 * 10) / 10;
+      const { cx, cy } = fitEmu(ktpBuf, ktpMaxW, ktpMaxH);
       const ktpPara = `<w:p><w:pPr><w:spacing w:before="60" w:after="60"/></w:pPr>${drawingXml(
         ktpMedia.rId,
         docPrCounter++,
@@ -647,12 +734,15 @@ export async function generateKontrakDocxBuffer(
       : "";
 
   const docTitle = KONTRAK_DOC_TITLES[doc.docType];
+  const titleParagraphXml = `<w:p><w:pPr><w:spacing w:before="0" w:after="140"/><w:jc w:val="center"/></w:pPr>${headerQrRunXml}${buildRunXml(
+    docTitle,
+    { sz: 24, bold: true }
+  )}</w:p>`;
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
   <w:body>
-    ${logoXml}
-    ${pXml(docTitle, { bold: true, sizeHalfPt: 24, align: "center", spaceBefore: 40, spaceAfter: 140 })}
+    ${titleParagraphXml}
     ${pXml("Yang bertanda tangan dibawah ini:", { sizeHalfPt: 20, spaceAfter: 60 })}
     ${tableXml(identityRows, [2000, 7350])}
     ${pXml("Selanjutnya disebut MANDOR:", { bold: true, sizeHalfPt: 20, spaceBefore: 100, spaceAfter: 60 })}
@@ -663,7 +753,7 @@ export async function generateKontrakDocxBuffer(
     ${appendixXml}
     <w:sectPr>
       <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/>
+      <w:pgMar w:top="850" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/>
     </w:sectPr>
   </w:body>
 </w:document>`;

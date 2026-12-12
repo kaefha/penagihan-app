@@ -114,6 +114,7 @@ export function KontrakSectionEditor({
   }
 
   function handleAddDesignatorRow() {
+    const pricingMode = section.designatorPricingMode ?? "adjustment";
     const pct = section.adjustmentPercent ?? 70;
     const found = selectedDesignatorId
       ? designators.find((d) => d.id === selectedDesignatorId)
@@ -124,7 +125,8 @@ export function KontrakSectionEditor({
       designator: found ? found.code : "",
       satuan: found ? found.satuan : "meter",
       hargaTif,
-      hargaMandor: Math.round((hargaTif * pct) / 100),
+      hargaMandor:
+        pricingMode === "fixed" ? hargaTif : Math.round((hargaTif * pct) / 100),
     };
     onChange({
       ...section,
@@ -407,24 +409,67 @@ export function KontrakSectionEditor({
             </div>
           )}
 
-          {/* Tabel Harga Designator + Adjustment % */}
-          {section.kind === "designator_table" && (
+          {/* Tabel Harga Designator + Adjustment % / Saklek */}
+          {section.kind === "designator_table" && (() => {
+            const pricingMode = section.designatorPricingMode ?? "adjustment";
+            return (
             <div className="space-y-2.5 border-t pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium">Konsep Perhitungan Harga</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {pricingMode === "fixed"
+                      ? "Konsep Saklek: isi designator dan harga satuan langsung tanpa adjustment."
+                      : "Konsep Adjustment: harga mandor dihitung berdasarkan persentase dari Harga Jasa TIF."}
+                  </p>
+                </div>
+                <div className="inline-flex rounded-md border bg-background p-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange({ ...section, designatorPricingMode: "adjustment" })
+                    }
+                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                      pricingMode === "adjustment"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Adjustment (%)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange({ ...section, designatorPricingMode: "fixed" })
+                    }
+                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                      pricingMode === "fixed"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Saklek (Harga Langsung)
+                  </button>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div className="flex flex-wrap items-end gap-2">
-                  <div className="w-28 space-y-1">
-                    <Label className="text-xs">Adjustment (%)</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={section.adjustmentPercent ?? 70}
-                      onChange={(e) =>
-                        handleRecalculateDesignators(Number(e.target.value || 70))
-                      }
-                      className="h-8 text-xs"
-                    />
-                  </div>
+                  {pricingMode === "adjustment" && (
+                    <div className="w-28 space-y-1">
+                      <Label className="text-xs">Adjustment (%)</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={section.adjustmentPercent ?? 70}
+                        onChange={(e) =>
+                          handleRecalculateDesignators(Number(e.target.value || 70))
+                        }
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  )}
                   <div className="w-48 space-y-1">
                     <Label className="text-xs">Filter Kontrak KHS</Label>
                     <Select
@@ -482,9 +527,13 @@ export function KontrakSectionEditor({
                       <th className="w-10 px-2 py-1.5 text-center">No</th>
                       <th className="px-2 py-1.5">Designator</th>
                       <th className="w-24 px-2 py-1.5">Satuan</th>
-                      <th className="w-36 px-2 py-1.5">Harga Jasa TIF</th>
+                      {pricingMode === "adjustment" && (
+                        <th className="w-36 px-2 py-1.5">Harga Jasa TIF</th>
+                      )}
                       <th className="w-36 px-2 py-1.5">
-                        Adjustment {section.adjustmentPercent ?? 70}%
+                        {pricingMode === "fixed"
+                          ? "Harga Satuan (Saklek)"
+                          : `Adjustment ${section.adjustmentPercent ?? 70}%`}
                       </th>
                       <th className="w-24 px-2 py-1.5 text-right">Aksi</th>
                     </tr>
@@ -517,24 +566,26 @@ export function KontrakSectionEditor({
                             className="h-7 text-xs"
                           />
                         </td>
-                        <td className="px-2 py-1">
-                          <Input
-                            type="number"
-                            value={row.hargaTif}
-                            onChange={(e) => {
-                              const val = Number(e.target.value || 0);
-                              const pct = section.adjustmentPercent ?? 70;
-                              const next = [...(section.designatorRows ?? [])];
-                              next[rIdx] = {
-                                ...row,
-                                hargaTif: val,
-                                hargaMandor: Math.round((val * pct) / 100),
-                              };
-                              onChange({ ...section, designatorRows: next });
-                            }}
-                            className="h-7 text-xs"
-                          />
-                        </td>
+                        {pricingMode === "adjustment" && (
+                          <td className="px-2 py-1">
+                            <Input
+                              type="number"
+                              value={row.hargaTif}
+                              onChange={(e) => {
+                                const val = Number(e.target.value || 0);
+                                const pct = section.adjustmentPercent ?? 70;
+                                const next = [...(section.designatorRows ?? [])];
+                                next[rIdx] = {
+                                  ...row,
+                                  hargaTif: val,
+                                  hargaMandor: Math.round((val * pct) / 100),
+                                };
+                                onChange({ ...section, designatorRows: next });
+                              }}
+                              className="h-7 text-xs"
+                            />
+                          </td>
+                        )}
                         <td className="px-2 py-1">
                           <Input
                             type="number"
@@ -612,7 +663,8 @@ export function KontrakSectionEditor({
                 </table>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Tabel Biaya Support (Survei / Gudang) */}
           {section.kind === "support_cost_table" && (
