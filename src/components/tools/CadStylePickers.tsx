@@ -18,6 +18,25 @@ export interface CadColorOption {
 }
 
 export const CAD_SYMBOL_OPTIONS: CadSymbolOption[] = [
+  { value: "SYM_ODF_OTB", label: "Titik: ODF / OTB ([ | | ])", shortLabel: "ODF / OTB", kind: "point" },
+  { value: "SYM_ODC_LEGEND", label: "Titik: ODC (Segitiga Bertingkat)", shortLabel: "ODC Segitiga", kind: "point" },
+  { value: "SYM_ODP_AERIAL", label: "Titik: ODP Areal Exist (△)", shortLabel: "ODP Areal", kind: "point" },
+  { value: "SYM_ODP_AERIAL_NEW", label: "Titik: ODP Areal New (▲)", shortLabel: "ODP Areal New", kind: "point" },
+  { value: "SYM_ODP_PEDESTAL", label: "Titik: ODP Pedestal (▽+▽)", shortLabel: "ODP Pedestal", kind: "point" },
+  { value: "SYM_ODP_DINDING", label: "Titik: ODP Dinding Exist (▽)", shortLabel: "ODP Dinding", kind: "point" },
+  { value: "SYM_ODP_DINDING_NEW", label: "Titik: ODP Dinding New (▼)", shortLabel: "ODP Dinding New", kind: "point" },
+  { value: "SYM_OTP", label: "Titik: OTP (△+○)", shortLabel: "OTP", kind: "point" },
+  { value: "SYM_HANDHOLE_BOX", label: "Titik: Handhole ([|HH|])", shortLabel: "Handhole HH", kind: "point" },
+  { value: "SYM_MANHOLE_BOX", label: "Titik: Manhole ([|MH|])", shortLabel: "Manhole MH", kind: "point" },
+  { value: "SYM_MSAN", label: "Titik: MSAN (Trapesium)", shortLabel: "MSAN", kind: "point" },
+  { value: "SYM_SAMBUNGAN_TOTAL", label: "Titik: Sambungan Total (─⊘─)", shortLabel: "Smb. Total", kind: "point" },
+  { value: "SYM_SAMBUNGAN_SUNTIK", label: "Titik: Sambungan Suntik (┌⊘─)", shortLabel: "Smb. Suntik", kind: "point" },
+  { value: "SYM_SLACT_NON_JOINT", label: "Titik: Slact Non Joint (⊕)", shortLabel: "Slact Non Joint", kind: "point" },
+  { value: "SYM_ROSET", label: "Titik: Roset (回+•)", shortLabel: "Roset", kind: "point" },
+  { value: "SYM_CONNECTOR", label: "Titik: Connector (→←)", shortLabel: "Connector", kind: "point" },
+  { value: "SYM_OAN_DLC_MSOAN", label: "Titik: OAN / DLC / MSOAN (Y)", shortLabel: "OAN/DLC", kind: "point" },
+  { value: "SYM_TIANG_7M_BARU", label: "Titik: Tiang 7m Baru (●)", shortLabel: "Tiang 7m Baru", kind: "point" },
+  { value: "SYM_TIANG_7M_EXIST", label: "Titik: Tiang 7m Exist (○)", shortLabel: "Tiang 7m Exist", kind: "point" },
   { value: "SYM_NEW_POLE", label: "Titik: Tiang Baru / Solid Dot (●)", shortLabel: "Tiang Baru", kind: "point" },
   { value: "SYM_EXISTING_POLE", label: "Titik: Tiang Eksisting (TEMPLATE)", shortLabel: "Tiang Exist", kind: "point" },
   { value: "SYM_TIANG", label: "Titik: Tiang Silang (⊗)", shortLabel: "Tiang Silang", kind: "point" },
@@ -82,6 +101,200 @@ export function renderCadPointGlyph(
   color: string
 ) {
   switch (symbol) {
+    case "SYM_ODF_OTB":
+      return (
+        <g stroke={color} strokeWidth={1.4} fill="none">
+          <rect x={cx - r * 1.2} y={cy - r * 0.65} width={r * 2.4} height={r * 1.3} />
+          <line x1={cx - r * 0.72} y1={cy - r * 0.65} x2={cx - r * 0.72} y2={cy + r * 0.65} />
+          <line x1={cx + r * 0.72} y1={cy - r * 0.65} x2={cx + r * 0.72} y2={cy + r * 0.65} />
+        </g>
+      );
+    case "SYM_ODC_LEGEND":
+      return (
+        <g stroke={color} strokeWidth={1.4} fill="none">
+          <polygon
+            points={`${cx},${cy - r * 1.1} ${cx + r * 1.1},${cy + r * 0.9} ${cx - r * 1.1},${cy + r * 0.9}`}
+          />
+          <polygon
+            points={`${cx},${cy - r * 0.35} ${cx + r * 0.55},${cy + r * 0.65} ${cx - r * 0.55},${cy + r * 0.65}`}
+          />
+          <line x1={cx} y1={cy - r * 1.1} x2={cx} y2={cy + r * 0.9} />
+        </g>
+      );
+    case "SYM_ODP_AERIAL":
+      return (
+        <polygon
+          points={`${cx},${cy - r * 1.1} ${cx + r * 1.05},${cy + r * 0.85} ${cx - r * 1.05},${cy + r * 0.85}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={1.6}
+        />
+      );
+    case "SYM_ODP_AERIAL_NEW":
+      return (
+        <polygon
+          points={`${cx},${cy - r * 1.1} ${cx + r * 1.05},${cy + r * 0.85} ${cx - r * 1.05},${cy + r * 0.85}`}
+          fill={color}
+          stroke={color}
+          strokeWidth={1.2}
+        />
+      );
+    case "SYM_ODP_PEDESTAL":
+      return (
+        <g stroke={color} strokeWidth={1.4} fill="none">
+          <polygon
+            points={`${cx - r * 1.05},${cy - r * 0.85} ${cx + r * 1.05},${cy - r * 0.85} ${cx},${cy + r * 1.1}`}
+          />
+          <polygon
+            points={`${cx - r * 0.55},${cy - r * 0.85} ${cx + r * 0.55},${cy - r * 0.85} ${cx},${cy + r * 0.25}`}
+          />
+          <line x1={cx} y1={cy + r * 0.25} x2={cx} y2={cy + r * 1.1} />
+        </g>
+      );
+    case "SYM_ODP_DINDING":
+      return (
+        <polygon
+          points={`${cx - r * 1.05},${cy - r * 0.85} ${cx + r * 1.05},${cy - r * 0.85} ${cx},${cy + r * 1.1}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={1.6}
+        />
+      );
+    case "SYM_ODP_DINDING_NEW":
+      return (
+        <polygon
+          points={`${cx - r * 1.05},${cy - r * 0.85} ${cx + r * 1.05},${cy - r * 0.85} ${cx},${cy + r * 1.1}`}
+          fill={color}
+          stroke={color}
+          strokeWidth={1.2}
+        />
+      );
+    case "SYM_OTP":
+      return (
+        <g stroke={color} strokeWidth={1.4} fill="none">
+          <polygon
+            points={`${cx},${cy - r * 1.1} ${cx + r * 1.05},${cy + r * 0.85} ${cx - r * 1.05},${cy + r * 0.85}`}
+          />
+          <circle cx={cx} cy={cy + r * 0.15} r={r * 0.65} />
+        </g>
+      );
+    case "SYM_HANDHOLE_BOX":
+    case "SYM_MANHOLE_BOX": {
+      const code = symbol === "SYM_MANHOLE_BOX" ? "MH" : "HH";
+      return (
+        <g>
+          <rect
+            x={cx - r * 1.25}
+            y={cy - r * 0.7}
+            width={r * 2.5}
+            height={r * 1.4}
+            fill="none"
+            stroke={color}
+            strokeWidth={1.4}
+          />
+          <line
+            x1={cx - r * 0.75}
+            y1={cy - r * 0.7}
+            x2={cx - r * 0.75}
+            y2={cy + r * 0.7}
+            stroke={color}
+            strokeWidth={1.2}
+          />
+          <line
+            x1={cx + r * 0.75}
+            y1={cy - r * 0.7}
+            x2={cx + r * 0.75}
+            y2={cy + r * 0.7}
+            stroke={color}
+            strokeWidth={1.2}
+          />
+          <text
+            x={cx}
+            y={cy + r * 0.28}
+            textAnchor="middle"
+            fontSize={Math.max(5.5, r * 0.7)}
+            fill={color}
+            fontFamily="monospace"
+            fontWeight="bold"
+          >
+            {code}
+          </text>
+        </g>
+      );
+    }
+    case "SYM_MSAN":
+      return (
+        <g stroke={color} strokeWidth={1.5} fill="none">
+          <polygon
+            points={`${cx - r * 0.75},${cy - r * 1.05} ${cx + r * 0.75},${cy - r * 0.55} ${cx + r * 0.75},${cy + r * 0.55} ${cx - r * 0.75},${cy + r * 1.05}`}
+          />
+          <line x1={cx - r * 0.1} y1={cy - r * 0.83} x2={cx - r * 0.1} y2={cy + r * 0.83} />
+        </g>
+      );
+    case "SYM_SAMBUNGAN_TOTAL":
+      return (
+        <g stroke={color} strokeWidth={1.4} fill="none">
+          <line x1={cx - r * 1.3} y1={cy} x2={cx + r * 1.3} y2={cy} />
+          <circle cx={cx} cy={cy} r={r * 0.55} fill="#020617" />
+          <line x1={cx - r * 0.85} y1={cy + r * 0.85} x2={cx + r * 0.85} y2={cy - r * 0.85} />
+        </g>
+      );
+    case "SYM_SAMBUNGAN_SUNTIK":
+      return (
+        <g stroke={color} strokeWidth={1.4} fill="none">
+          <polyline
+            points={`${cx - r * 1.25},${cy + r * 0.55} ${cx - r * 1.25},${cy - r * 0.65} ${cx + r * 1.25},${cy - r * 0.65}`}
+          />
+          <line x1={cx - r * 1.25} y1={cy + r * 0.15} x2={cx + r * 1.25} y2={cy + r * 0.15} />
+          <circle cx={cx} cy={cy + r * 0.15} r={r * 0.45} fill="#020617" />
+          <line x1={cx - r * 0.65} y1={cy + r * 0.8} x2={cx + r * 0.65} y2={cy - r * 0.5} />
+        </g>
+      );
+    case "SYM_SLACT_NON_JOINT":
+      return (
+        <g stroke={color} strokeWidth={1.5} fill="none">
+          <circle cx={cx} cy={cy} r={r * 0.85} />
+          <line x1={cx - r * 0.85} y1={cy} x2={cx + r * 0.85} y2={cy} />
+          <line x1={cx} y1={cy - r * 0.85} x2={cx} y2={cy + r * 0.85} />
+        </g>
+      );
+    case "SYM_ROSET":
+      return (
+        <g>
+          <rect
+            x={cx - r * 0.85}
+            y={cy - r * 0.85}
+            width={r * 1.7}
+            height={r * 1.7}
+            fill="none"
+            stroke={color}
+            strokeWidth={1.5}
+          />
+          <circle cx={cx} cy={cy} r={r * 0.55} fill="none" stroke={color} strokeWidth={1.3} />
+          <circle cx={cx} cy={cy} r={r * 0.2} fill={color} />
+        </g>
+      );
+    case "SYM_CONNECTOR":
+      return (
+        <g stroke={color} strokeWidth={1.4} fill="none">
+          <line x1={cx - r * 1.3} y1={cy} x2={cx + r * 1.3} y2={cy} />
+          <polyline points={`${cx - r * 0.7},${cy - r * 0.45} ${cx - r * 0.25},${cy} ${cx - r * 0.7},${cy + r * 0.45}`} />
+          <polyline points={`${cx + r * 0.7},${cy - r * 0.45} ${cx + r * 0.25},${cy} ${cx + r * 0.7},${cy + r * 0.45}`} />
+        </g>
+      );
+    case "SYM_OAN_DLC_MSOAN":
+      return (
+        <g stroke={color} strokeWidth={1.5} fill="none">
+          <circle cx={cx} cy={cy} r={r * 0.9} />
+          <line x1={cx} y1={cy} x2={cx} y2={cy + r * 0.85} />
+          <line x1={cx} y1={cy} x2={cx - r * 0.65} y2={cy - r * 0.6} />
+          <line x1={cx} y1={cy} x2={cx + r * 0.65} y2={cy - r * 0.6} />
+        </g>
+      );
+    case "SYM_TIANG_7M_BARU":
+      return <circle cx={cx} cy={cy} r={r * 0.9} fill={color} stroke={color} strokeWidth={1.2} />;
+    case "SYM_TIANG_7M_EXIST":
+      return <circle cx={cx} cy={cy} r={r * 0.9} fill="none" stroke={color} strokeWidth={1.6} />;
     case "SYM_NEW_POLE":
     case "SYM_SOLID_DOT":
       return <circle cx={cx} cy={cy} r={r} fill={color} stroke="#ffffff" strokeWidth={0.8} />;

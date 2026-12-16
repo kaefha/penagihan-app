@@ -70,8 +70,10 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
   const [draft, setDraft] = useState<KontrakDocumentRecord | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingKtp, setUploadingKtp] = useState(false);
+  const [uploadingSigIdx, setUploadingSigIdx] = useState<number | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ id: string; title: string } | null>(null);
   const ktpInputRef = useRef<HTMLInputElement | null>(null);
+  const sigInputsRef = useRef<Record<number, HTMLInputElement | null>>({});
 
   const loadDocs = useCallback(async () => {
     setLoading(true);
@@ -150,6 +152,41 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
     } finally {
       setUploadingKtp(false);
       if (ktpInputRef.current) ktpInputRef.current.value = "";
+    }
+  }
+
+  async function handleUploadSignature(idx: number, file: File | undefined) {
+    if (!file || !draft) return;
+    setUploadingSigIdx(idx);
+    try {
+      const fd = new FormData();
+      fd.append("docId", draft.id);
+      fd.append("kind", `ttd-${idx}`);
+      fd.append("file", file);
+      const res = await fetch("/api/kontrak/upload", { method: "POST", body: fd });
+      const json = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !json.url) {
+        throw new Error(json.error || "Gagal mengunggah tanda tangan.");
+      }
+      setDraft((prev) => {
+        if (!prev) return prev;
+        const next = [...prev.signers];
+        const cur = next[idx];
+        if (!cur) return prev;
+        next[idx] = {
+          ...cur,
+          signatureImagePath: json.url,
+          signatureWidthCm: cur.signatureWidthCm ?? 3.5,
+        };
+        return { ...prev, signers: next };
+      });
+      toast.success("Tanda tangan berhasil diunggah.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengunggah tanda tangan.");
+    } finally {
+      setUploadingSigIdx(null);
+      const input = sigInputsRef.current[idx];
+      if (input) input.value = "";
     }
   }
 
@@ -625,7 +662,7 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
               <CardTitle className="text-base">3. Penutup &amp; Penandatangan</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-3">
                 <div className="space-y-1">
                   <Label className="text-xs">Tempat &amp; Tanggal</Label>
                   <Input
@@ -636,10 +673,11 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Kalimat Penutup</Label>
-                  <Input
+                  <Textarea
+                    rows={3}
                     value={draft.closingText}
                     onChange={(e) => setDraft({ ...draft, closingText: e.target.value })}
-                    className="h-9 text-xs"
+                    className="text-xs"
                   />
                 </div>
               </div>
@@ -698,6 +736,173 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
                       placeholder="Jabatan"
                       className="h-8 text-xs"
                     />
+
+                    <div className="space-y-2 rounded-md border border-dashed bg-muted/20 p-2">
+                      <div className="flex min-h-16 items-center justify-center overflow-hidden rounded border bg-background p-1.5">
+                        {sig.signatureImagePath ? (
+                          <img
+                            src={sig.signatureImagePath}
+                            alt={`TTD ${sig.name || `Penandatangan ${idx + 1}`}`}
+                            style={{
+                              width: `${Math.min(100, Math.round(((sig.signatureWidthCm ?? 3.5) / 6) * 100))}%`,
+                              transform: `translate(${(sig.signatureOffsetXCm ?? 0) * 10}px, ${(sig.signatureOffsetYCm ?? 0) * 10}px)`,
+                            }}
+                            className="max-h-20 object-contain transition-all"
+                          />
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">
+                            Belum ada tanda tangan
+                          </span>
+                        )}
+                      </div>
+
+                      {sig.signatureImagePath && (
+                        <div className="space-y-1.5">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-muted-foreground">Ukuran TTD</span>
+                              <span className="font-semibold tabular-nums">
+                                {(sig.signatureWidthCm ?? 3.5).toFixed(1)} cm
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={1.5}
+                              max={6}
+                              step={0.2}
+                              value={sig.signatureWidthCm ?? 3.5}
+                              onChange={(e) => {
+                                const next = [...draft.signers];
+                                next[idx] = {
+                                  ...sig,
+                                  signatureWidthCm: Number(e.target.value),
+                                };
+                                setDraft({ ...draft, signers: next });
+                              }}
+                              className="h-1.5 w-full cursor-pointer accent-primary"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center justify-between text-[10px]">
+                                <span className="text-muted-foreground">Geser X</span>
+                                <span className="font-medium tabular-nums">
+                                  {(sig.signatureOffsetXCm ?? 0) >= 0 ? "+" : ""}
+                                  {(sig.signatureOffsetXCm ?? 0).toFixed(1)} cm
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={-2.5}
+                                max={2.5}
+                                step={0.1}
+                                value={sig.signatureOffsetXCm ?? 0}
+                                onChange={(e) => {
+                                  const next = [...draft.signers];
+                                  next[idx] = {
+                                    ...sig,
+                                    signatureOffsetXCm: Number(e.target.value),
+                                  };
+                                  setDraft({ ...draft, signers: next });
+                                }}
+                                className="h-1.5 w-full cursor-pointer accent-primary"
+                              />
+                            </div>
+
+                            <div className="space-y-0.5">
+                              <div className="flex items-center justify-between text-[10px]">
+                                <span className="text-muted-foreground">Geser Y</span>
+                                <span className="font-medium tabular-nums">
+                                  {(sig.signatureOffsetYCm ?? 0) >= 0 ? "+" : ""}
+                                  {(sig.signatureOffsetYCm ?? 0).toFixed(1)} cm
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={-2}
+                                max={2}
+                                step={0.1}
+                                value={sig.signatureOffsetYCm ?? 0}
+                                onChange={(e) => {
+                                  const next = [...draft.signers];
+                                  next[idx] = {
+                                    ...sig,
+                                    signatureOffsetYCm: Number(e.target.value),
+                                  };
+                                  setDraft({ ...draft, signers: next });
+                                }}
+                                className="h-1.5 w-full cursor-pointer accent-primary"
+                              />
+                            </div>
+                          </div>
+
+                          {((sig.signatureOffsetXCm ?? 0) !== 0 ||
+                            (sig.signatureOffsetYCm ?? 0) !== 0) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = [...draft.signers];
+                                next[idx] = {
+                                  ...sig,
+                                  signatureOffsetXCm: 0,
+                                  signatureOffsetYCm: 0,
+                                };
+                                setDraft({ ...draft, signers: next });
+                              }}
+                              className="text-[10px] text-primary hover:underline"
+                            >
+                              Reset posisi TTD
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          ref={(el) => {
+                            sigInputsRef.current[idx] = el;
+                          }}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) =>
+                            void handleUploadSignature(idx, e.target.files?.[0])
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 flex-1 text-[11px]"
+                          disabled={uploadingSigIdx === idx}
+                          onClick={() => sigInputsRef.current[idx]?.click()}
+                        >
+                          {uploadingSigIdx === idx ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <ImagePlus className="h-3 w-3" />
+                          )}
+                          {sig.signatureImagePath ? "Ganti TTD" : "Upload TTD"}
+                        </Button>
+                        {sig.signatureImagePath && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            className="text-destructive hover:text-destructive"
+                            title="Hapus tanda tangan"
+                            onClick={() => {
+                              const next = [...draft.signers];
+                              next[idx] = { ...sig, signatureImagePath: "" };
+                              setDraft({ ...draft, signers: next });
+                            }}
+                          >
+                            <Trash2 />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -715,6 +920,114 @@ export function KontrakBuilderView({ docType }: { docType: KontrakDocType }) {
                 <Plus />
                 Tambah Penandatangan
               </Button>
+
+              {/* Preview Langsung Blok Penandatangan (Skala 1 cm = 36 px) */}
+              <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium">
+                    Preview Blok Penandatangan (Skala Dokumen)
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Seret tanda tangan langsung di sini atau gunakan slider X/Y di atas.
+                  </p>
+                </div>
+
+                <div className="overflow-x-auto rounded-md border bg-white p-5 text-zinc-900 shadow-xs">
+                  <div
+                    className="mx-auto"
+                    style={{ width: "594px" }}
+                  >
+                    <p className="mb-3 text-justify text-[12px] leading-snug">
+                      {draft.closingText || "-"}
+                    </p>
+                    <div
+                      className="grid gap-0"
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.max(1, draft.signers.length)}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {draft.signers.map((sig, idx) => {
+                        const pxPerCm = 36;
+                        const sigW = (sig.signatureWidthCm ?? 3.5) * pxPerCm;
+                        const offX = (sig.signatureOffsetXCm ?? 0) * pxPerCm;
+                        const offY = (sig.signatureOffsetYCm ?? 0) * pxPerCm;
+                        const displayName =
+                          sig.name || (sig.role === "MANDOR" ? draft.mandorName || "-" : "-");
+
+                        return (
+                          <div
+                            key={idx}
+                            className="flex flex-col items-center px-1 text-center select-none"
+                          >
+                            <div className="min-h-[18px] text-[12px] leading-tight">
+                              {idx === 0 ? draft.placeAndDate : ""}
+                            </div>
+                            <div className="min-h-[18px] text-[12px] leading-tight">
+                              {sig.header || ""}
+                            </div>
+                            <div className="relative h-[46px] w-full overflow-visible">
+                              {sig.signatureImagePath && (
+                                <img
+                                  src={sig.signatureImagePath}
+                                  alt={`Preview TTD ${idx + 1}`}
+                                  draggable={false}
+                                  onPointerDown={(e) => {
+                                    e.preventDefault();
+                                    const startX = e.clientX;
+                                    const startY = e.clientY;
+                                    const baseX = sig.signatureOffsetXCm ?? 0;
+                                    const baseY = sig.signatureOffsetYCm ?? 0;
+
+                                    const onMove = (ev: PointerEvent) => {
+                                      const dxCm = Math.round(((ev.clientX - startX) / pxPerCm) * 10) / 10;
+                                      const dyCm = Math.round(((ev.clientY - startY) / pxPerCm) * 10) / 10;
+                                      const clampedX = Math.max(-2.5, Math.min(2.5, baseX + dxCm));
+                                      const clampedY = Math.max(-2, Math.min(2, baseY + dyCm));
+                                      setDraft((prev) => {
+                                        if (!prev) return prev;
+                                        const next = [...prev.signers];
+                                        if (!next[idx]) return prev;
+                                        next[idx] = {
+                                          ...next[idx],
+                                          signatureOffsetXCm: clampedX,
+                                          signatureOffsetYCm: clampedY,
+                                        };
+                                        return { ...prev, signers: next };
+                                      });
+                                    };
+
+                                    const onUp = () => {
+                                      window.removeEventListener("pointermove", onMove);
+                                      window.removeEventListener("pointerup", onUp);
+                                    };
+
+                                    window.addEventListener("pointermove", onMove);
+                                    window.addEventListener("pointerup", onUp);
+                                  }}
+                                  style={{
+                                    width: `${sigW}px`,
+                                    left: "50%",
+                                    top: "0px",
+                                    transform: `translate(calc(-50% + ${offX}px), ${offY}px)`,
+                                  }}
+                                  className="absolute z-10 cursor-move object-contain"
+                                  title="Seret untuk mengatur posisi TTD"
+                                />
+                              )}
+                            </div>
+                            <div className="text-[12px] font-bold underline leading-tight">
+                              {displayName}
+                            </div>
+                            <div className="text-[11px] leading-tight">
+                              {sig.role || ""}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </CardContent>
           </Card>
         </div>

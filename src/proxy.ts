@@ -4,6 +4,14 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (
+    pathname.startsWith("/survei-lapangan") ||
+    pathname.startsWith("/api/public/survei")
+  ) {
+    return NextResponse.next();
+  }
+
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = await verifySessionToken(token);
 

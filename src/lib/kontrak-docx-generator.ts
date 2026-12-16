@@ -108,6 +108,30 @@ function floatingTopRightDrawingXml(
   return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${posX}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${posY}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${docPrId}" name="${escapeXml(name)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
 }
 
+/**
+ * Gambar tanda tangan mengambang (In Front of Text) di dalam sel tanda tangan,
+ * diposisikan relatif terhadap margin halaman sesuai indeks kolom agar akurat di semua kolom.
+ */
+function floatingSignatureDrawingXml(
+  rId: string,
+  docPrId: number,
+  name: string,
+  cx: number,
+  cy: number,
+  colIndex: number,
+  colWidthDxa: number,
+  offsetXCm = 0,
+  offsetYCm = 0
+): string {
+  const EMU_PER_CM = 360000;
+  const EMU_PER_DXA = 635;
+  const colWidthEmu = colWidthDxa * EMU_PER_DXA;
+  const colStartEmu = colIndex * colWidthEmu;
+  const posX = Math.round(colStartEmu + (colWidthEmu - cx) / 2 + offsetXCm * EMU_PER_CM);
+  const posY = Math.round(offsetYCm * EMU_PER_CM);
+  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659265 + docPrId}" behindDoc="0" locked="0" layoutInCell="0" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:posOffset>${posX}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${posY}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${docPrId}" name="${escapeXml(name)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+}
+
 function decodeHtmlEntities(raw: string): string {
   return raw
     .replace(/&nbsp;/gi, " ")
@@ -687,13 +711,42 @@ export async function generateKontrakDocxBuffer(
     )
     .join("")}</w:tr>`;
 
-  const spacerRow = `<w:tr>${signers
-    .map((_, idx) =>
-      cellXml(pXml("\n\n", { sizeHalfPt: 20, spaceAfter: 0 }), sigWidths[idx], {
+  const spacerCells = await Promise.all(
+    signers.map(async (s, idx) => {
+      const sigDiskPath = resolveKontrakAssetUrlToFile(s.signatureImagePath);
+      if (sigDiskPath) {
+        try {
+          const sigBuf = await fs.readFile(sigDiskPath);
+          const sigMedia = registerImage(sigBuf, sigDiskPath);
+          const sigMaxW = Math.min(
+            6.0,
+            Math.max(1.5, Number(s.signatureWidthCm) || 3.5)
+          );
+          const { cx, cy } = fitEmu(sigBuf, sigMaxW, 8.0);
+          const sigPara = `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>${floatingSignatureDrawingXml(
+            sigMedia.rId,
+            docPrCounter++,
+            `TTD ${s.name || idx + 1}`,
+            cx,
+            cy,
+            idx,
+            sigWidths[idx],
+            Number(s.signatureOffsetXCm) || 0,
+            Number(s.signatureOffsetYCm) || 0
+          )}</w:p>`;
+          return cellXml(sigPara, sigWidths[idx], {
+            borders: "none",
+          });
+        } catch {
+          // fallback ke ruang kosong jika file tidak terbaca
+        }
+      }
+      return cellXml(`<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>`, sigWidths[idx], {
         borders: "none",
-      })
-    )
-    .join("")}</w:tr>`;
+      });
+    })
+  );
+  const spacerRow = `<w:tr><w:trPr><w:trHeight w:val="720" w:hRule="exact"/></w:trPr>${spacerCells.join("")}</w:tr>`;
 
   const nameRow = `<w:tr>${signers
     .map((s, idx) =>

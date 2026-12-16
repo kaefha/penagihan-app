@@ -115,6 +115,116 @@ def setup_cad_symbols(doc: Any) -> None:
         edge_path = hatch.paths.add_edge_path()
         edge_path.add_arc(center=(0, 0), radius=1.5, start_angle=0, end_angle=360)
 
+    if "SYM_ODF_OTB" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODF_OTB")
+        blk.add_lwpolyline([(-1.8, -0.95), (1.8, -0.95), (1.8, 0.95), (-1.8, 0.95)], close=True, dxfattribs=b_attrs)
+        blk.add_line((-1.08, -0.95), (-1.08, 0.95), dxfattribs=b_attrs)
+        blk.add_line((1.08, -0.95), (1.08, 0.95), dxfattribs=b_attrs)
+
+    if "SYM_ODC_LEGEND" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODC_LEGEND")
+        blk.add_lwpolyline([(0.0, 1.65), (1.65, -1.35), (-1.65, -1.35)], close=True, dxfattribs=b_attrs)
+        blk.add_lwpolyline([(0.0, 0.55), (0.85, -0.95), (-0.85, -0.95)], close=True, dxfattribs=b_attrs)
+        blk.add_line((0.0, 1.65), (0.0, -1.35), dxfattribs=b_attrs)
+
+    if "SYM_ODP_AERIAL" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODP_AERIAL")
+        blk.add_lwpolyline([(0.0, 1.65), (1.55, -1.25), (-1.55, -1.25)], close=True, dxfattribs=b_attrs)
+
+    if "SYM_ODP_AERIAL_NEW" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODP_AERIAL_NEW")
+        pts = [(0.0, 1.65), (1.55, -1.25), (-1.55, -1.25)]
+        blk.add_lwpolyline(pts, close=True, dxfattribs=b_attrs)
+        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
+        hatch.paths.add_polyline_path(pts, is_closed=True)
+
+    if "SYM_ODP_PEDESTAL" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODP_PEDESTAL")
+        blk.add_lwpolyline([(-1.55, 1.25), (1.55, 1.25), (0.0, -1.65)], close=True, dxfattribs=b_attrs)
+        blk.add_lwpolyline([(-0.85, 1.25), (0.85, 1.25), (0.0, -0.35)], close=True, dxfattribs=b_attrs)
+        blk.add_line((0.0, -0.35), (0.0, -1.65), dxfattribs=b_attrs)
+
+    if "SYM_ODP_DINDING" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODP_DINDING")
+        blk.add_lwpolyline([(-1.55, 1.25), (1.55, 1.25), (0.0, -1.65)], close=True, dxfattribs=b_attrs)
+
+    if "SYM_ODP_DINDING_NEW" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ODP_DINDING_NEW")
+        pts = [(-1.55, 1.25), (1.55, 1.25), (0.0, -1.65)]
+        blk.add_lwpolyline(pts, close=True, dxfattribs=b_attrs)
+        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
+        hatch.paths.add_polyline_path(pts, is_closed=True)
+
+    if "SYM_OTP" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_OTP")
+        blk.add_lwpolyline([(0.0, 1.65), (1.55, -1.25), (-1.55, -1.25)], close=True, dxfattribs=b_attrs)
+        blk.add_circle((0.0, -0.25), radius=0.95, dxfattribs=b_attrs)
+
+    for hname, hlabel in (("SYM_HANDHOLE_BOX", "HH"), ("SYM_MANHOLE_BOX", "MH")):
+        if hname not in doc.blocks:
+            blk = doc.blocks.new(name=hname)
+            blk.add_lwpolyline([(-1.85, -1.05), (1.85, -1.05), (1.85, 1.05), (-1.85, 1.05)], close=True, dxfattribs=b_attrs)
+            blk.add_line((-1.1, -1.05), (-1.1, 1.05), dxfattribs=b_attrs)
+            blk.add_line((1.1, -1.05), (1.1, 1.05), dxfattribs=b_attrs)
+            txt = blk.add_text(hlabel, height=0.85, dxfattribs=b_attrs)
+            txt.set_placement((0.0, 0.0), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+
+    if "SYM_MSAN" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_MSAN")
+        blk.add_lwpolyline([(-1.15, -1.55), (1.15, -0.85), (1.15, 0.85), (-1.15, 1.55)], close=True, dxfattribs=b_attrs)
+        blk.add_line((-0.15, -1.25), (-0.15, 1.25), dxfattribs=b_attrs)
+
+    if "SYM_SAMBUNGAN_TOTAL" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_SAMBUNGAN_TOTAL")
+        blk.add_line((-2.0, 0.0), (-0.85, 0.0), dxfattribs=b_attrs)
+        blk.add_line((0.85, 0.0), (2.0, 0.0), dxfattribs=b_attrs)
+        blk.add_circle((0.0, 0.0), radius=0.85, dxfattribs=b_attrs)
+        blk.add_line((-1.25, -1.25), (1.25, 1.25), dxfattribs=b_attrs)
+
+    if "SYM_SAMBUNGAN_SUNTIK" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_SAMBUNGAN_SUNTIK")
+        blk.add_lwpolyline([(-1.9, -0.8), (-1.9, 0.95), (1.9, 0.95)], close=False, dxfattribs=b_attrs)
+        blk.add_line((-1.9, -0.2), (-0.7, -0.2), dxfattribs=b_attrs)
+        blk.add_line((0.7, -0.2), (1.9, -0.2), dxfattribs=b_attrs)
+        blk.add_circle((0.0, -0.2), radius=0.7, dxfattribs=b_attrs)
+        blk.add_line((-0.95, -1.15), (0.95, 0.75), dxfattribs=b_attrs)
+
+    if "SYM_SLACT_NON_JOINT" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_SLACT_NON_JOINT")
+        blk.add_circle((0.0, 0.0), radius=1.35, dxfattribs=b_attrs)
+        blk.add_line((-1.35, 0.0), (1.35, 0.0), dxfattribs=b_attrs)
+        blk.add_line((0.0, -1.35), (0.0, 1.35), dxfattribs=b_attrs)
+
+    if "SYM_ROSET" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_ROSET")
+        blk.add_lwpolyline([(-1.3, -1.3), (1.3, -1.3), (1.3, 1.3), (-1.3, 1.3)], close=True, dxfattribs=b_attrs)
+        blk.add_circle((0.0, 0.0), radius=0.85, dxfattribs=b_attrs)
+        blk.add_circle((0.0, 0.0), radius=0.25, dxfattribs=b_attrs)
+
+    if "SYM_CONNECTOR" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_CONNECTOR")
+        blk.add_line((-1.9, 0.0), (1.9, 0.0), dxfattribs=b_attrs)
+        blk.add_lwpolyline([(-1.05, 0.65), (-0.35, 0.0), (-1.05, -0.65)], close=False, dxfattribs=b_attrs)
+        blk.add_lwpolyline([(1.05, 0.65), (0.35, 0.0), (1.05, -0.65)], close=False, dxfattribs=b_attrs)
+
+    if "SYM_OAN_DLC_MSOAN" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_OAN_DLC_MSOAN")
+        blk.add_circle((0.0, 0.0), radius=1.35, dxfattribs=b_attrs)
+        blk.add_line((0.0, 0.0), (0.0, -1.35), dxfattribs=b_attrs)
+        blk.add_line((0.0, 0.0), (-0.95, 0.95), dxfattribs=b_attrs)
+        blk.add_line((0.0, 0.0), (0.95, 0.95), dxfattribs=b_attrs)
+
+    if "SYM_TIANG_7M_BARU" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_TIANG_7M_BARU")
+        blk.add_circle((0.0, 0.0), radius=1.35, dxfattribs=b_attrs)
+        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
+        edge_path = hatch.paths.add_edge_path()
+        edge_path.add_arc(center=(0.0, 0.0), radius=1.35, start_angle=0, end_angle=360)
+
+    if "SYM_TIANG_7M_EXIST" not in doc.blocks:
+        blk = doc.blocks.new(name="SYM_TIANG_7M_EXIST")
+        blk.add_circle((0.0, 0.0), radius=1.35, dxfattribs=b_attrs)
+
     if "SYM_DEFAULT" not in doc.blocks:
         blk = doc.blocks.new(name="SYM_DEFAULT")
         blk.add_circle((0, 0), radius=1.5, dxfattribs=b_attrs)

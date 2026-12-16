@@ -290,6 +290,12 @@ export interface LopProjectDetail {
   evidentPascaGridRows: number;
   evidentPascaGroups: LopEvidentGroup[];
   surveiLingkunganFiles: LopUploadedAsset[];
+  surveiTiangExistingFiles?: LopUploadedAsset[];
+  surveiOdpFiles?: LopUploadedAsset[];
+  surveiTowerFiles?: LopUploadedAsset[];
+  surveiOdcFiles?: LopUploadedAsset[];
+  surveiCatuanFiles?: LopUploadedAsset[];
+  surveiShareToken?: string;
   otdrFiles: LopUploadedAsset[];
   kmlFiles: LopUploadedAsset[];
   kmlPlanFiles?: LopUploadedAsset[];
@@ -370,6 +376,10 @@ export interface KontrakSignerItem {
   header?: string;
   name: string;
   role: string;
+  signatureImagePath?: string;
+  signatureWidthCm?: number;
+  signatureOffsetXCm?: number;
+  signatureOffsetYCm?: number;
 }
 
 export interface KontrakDocumentRecord {

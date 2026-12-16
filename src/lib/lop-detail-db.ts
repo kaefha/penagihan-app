@@ -8,6 +8,11 @@ export const LOP_UPLOAD_ROOT = path.resolve(process.cwd(), "data", "uploads", "l
 
 export const ALLOWED_UPLOAD_BUCKETS = new Set([
   "survei-lingkungan",
+  "survei-tiang-existing",
+  "survei-odp",
+  "survei-tower",
+  "survei-odc",
+  "survei-catuan",
   "evident-pekerjaan",
   "evident-pasca",
   "opm",
@@ -72,6 +77,12 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
     evidentPascaGridRows: 4,
     evidentPascaGroups: [],
     surveiLingkunganFiles: [],
+    surveiTiangExistingFiles: [],
+    surveiOdpFiles: [],
+    surveiTowerFiles: [],
+    surveiOdcFiles: [],
+    surveiCatuanFiles: [],
+    surveiShareToken: undefined,
     otdrFiles: [],
     kmlFiles: [],
     kmlPlanFiles: [],
@@ -187,6 +198,25 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
       surveiLingkunganFiles: Array.isArray(parsed.surveiLingkunganFiles)
         ? parsed.surveiLingkunganFiles
         : [],
+      surveiTiangExistingFiles: Array.isArray(parsed.surveiTiangExistingFiles)
+        ? parsed.surveiTiangExistingFiles
+        : [],
+      surveiOdpFiles: Array.isArray(parsed.surveiOdpFiles)
+        ? parsed.surveiOdpFiles
+        : [],
+      surveiTowerFiles: Array.isArray(parsed.surveiTowerFiles)
+        ? parsed.surveiTowerFiles
+        : [],
+      surveiOdcFiles: Array.isArray(parsed.surveiOdcFiles)
+        ? parsed.surveiOdcFiles
+        : [],
+      surveiCatuanFiles: Array.isArray(parsed.surveiCatuanFiles)
+        ? parsed.surveiCatuanFiles
+        : [],
+      surveiShareToken:
+        typeof parsed.surveiShareToken === "string" && parsed.surveiShareToken.trim()
+          ? parsed.surveiShareToken.trim()
+          : undefined,
       otdrFiles: Array.isArray(parsed.otdrFiles) ? parsed.otdrFiles : [],
       kmlFiles: Array.isArray(parsed.kmlFiles) ? parsed.kmlFiles : [],
       kmlPlanFiles: Array.isArray(parsed.kmlPlanFiles) ? parsed.kmlPlanFiles : [],
@@ -227,6 +257,24 @@ export async function listSavedLopDetailIds(): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * Cari detail LOP berdasarkan token link survei lapangan.
+ */
+export async function findLopDetailBySurveiToken(
+  token: string
+): Promise<LopProjectDetail | null> {
+  const clean = token.trim();
+  if (!clean) return null;
+  const ids = await listSavedLopDetailIds();
+  for (const id of ids) {
+    const detail = await readLopDetail(id);
+    if (detail.surveiShareToken && detail.surveiShareToken === clean) {
+      return detail;
+    }
+  }
+  return null;
 }
 
 /**

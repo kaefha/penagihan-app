@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { LopUploadedAsset } from "@/types/opname";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -103,6 +104,51 @@ export function LopAssetGallery({
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [previewAsset, setPreviewAsset] = useState<LopUploadedAsset | null>(null);
+  const [captionDrafts, setCaptionDrafts] = useState<Record<string, string>>({});
+  const [savingCaptionId, setSavingCaptionId] = useState<string | null>(null);
+
+  function getDisplayCaption(asset: LopUploadedAsset): string {
+    if (captionDrafts[asset.id] !== undefined) return captionDrafts[asset.id];
+    if (!asset.caption || asset.caption === asset.originalName) return "";
+    return asset.caption;
+  }
+
+  async function handleSaveCaption(asset: LopUploadedAsset) {
+    const raw = captionDrafts[asset.id];
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    const currentNormalized =
+      !asset.caption || asset.caption === asset.originalName ? "" : asset.caption;
+    if (trimmed === currentNormalized) {
+      setCaptionDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[asset.id];
+        return copy;
+      });
+      return;
+    }
+    setSavingCaptionId(asset.id);
+    try {
+      const next = assets.map((item) =>
+        item.id === asset.id
+          ? { ...item, caption: trimmed || item.originalName }
+          : item
+      );
+      await onAssetsChange(next);
+      setCaptionDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[asset.id];
+        return copy;
+      });
+      toast.success("Deskripsi evidence disimpan.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal menyimpan deskripsi."
+      );
+    } finally {
+      setSavingCaptionId(null);
+    }
+  }
 
   async function handleFileSelect(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -214,37 +260,57 @@ export function LopAssetGallery({
                   </a>
                 )}
 
-                <div className="flex items-center justify-between gap-2 border-t px-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[11px] text-muted-foreground" title={asset.originalName}>
-                      {asset.originalName}
-                    </p>
+                <div className="space-y-1.5 border-t px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] text-muted-foreground" title={asset.originalName}>
+                        {asset.originalName}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <a
+                        href={asset.url}
+                        download={asset.originalName}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                        title="Unduh file"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </a>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={busy}
+                        onClick={() => void handleDelete(asset)}
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                        title="Hapus file"
+                      >
+                        {busy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <a
-                      href={asset.url}
-                      download={asset.originalName}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                      title="Unduh file"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                    </a>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      disabled={busy}
-                      onClick={() => void handleDelete(asset)}
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      title="Hapus file"
-                    >
-                      {busy ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-                  </div>
+                  <Input
+                    value={getDisplayCaption(asset)}
+                    disabled={savingCaptionId === asset.id}
+                    placeholder="Tambah deskripsi..."
+                    onChange={(e) =>
+                      setCaptionDrafts((prev) => ({
+                        ...prev,
+                        [asset.id]: e.target.value,
+                      }))
+                    }
+                    onBlur={() => void handleSaveCaption(asset)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    className="h-7 text-[11px]"
+                  />
                 </div>
               </div>
             );
