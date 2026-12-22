@@ -6,6 +6,7 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
+  ArrowLeft,
   Bold,
   CheckCircle2,
   Circle,
@@ -101,6 +102,7 @@ const DOC_LABELS: Record<string, string> = {
   baut: "BAUT",
   "perizinan-pu": "Perizinan PU",
   "perizinan-desa": "Perizinan Desa",
+  "stripmap-pu": "Stripmap PU",
   "kontrak-mandor": "Kontrak Mandor",
   "pengajuan-upah": "Pengajuan Upah",
   "pengajuan-gudang": "Pengajuan Gudang",
@@ -202,6 +204,7 @@ const RECOMMENDED_TOKENS_BY_TYPE: Record<TemplateDocType, string[]> = {
     "bulan_bact_text",
     "tahun_bact_text",
   ],
+  "stripmap-pu": [],
   "kontrak-mandor": [
     "nama_mandor",
     "no_ktp_mandor",
@@ -424,6 +427,7 @@ export function TemplateCanvasEditorDialog({
   lops,
   penandatangans,
   customTokens,
+  mode = "dialog",
   onOpenChange,
   onSaved,
   onOpenWordPreview,
@@ -432,10 +436,12 @@ export function TemplateCanvasEditorDialog({
   lops: MasterLop[];
   penandatangans: MasterPenandatangan[];
   customTokens: CustomDocToken[];
+  mode?: "dialog" | "page";
   onOpenChange: (open: boolean) => void;
   onSaved: (savedTemplate: DocTemplateVersion) => Promise<void> | void;
   onOpenWordPreview?: (tpl: DocTemplateVersion, lopId: string) => void;
 }) {
+  const isPage = mode === "page";
   const open = Boolean(template);
   const [loadedKey, setLoadedKey] = useState("");
   const [loadedTemplate, setLoadedTemplate] = useState<DocTemplateVersion | null>(null);
@@ -465,7 +471,7 @@ export function TemplateCanvasEditorDialog({
   const [lockAspect, setLockAspect] = useState(true);
 
   // Tampilan & Panel kanan
-  const [viewMode, setViewMode] = useState<"tokens" | "simulate">("tokens");
+  const [viewMode, setViewMode] = useState<"tokens" | "simulate" | "wordPdf">("tokens");
   const [simLopId, setSimLopId] = useState<string>("NONE");
   const [sidebarTab, setSidebarTab] = useState<"tokens" | "structure" | "evidence">("tokens");
   const [tokenSearch, setTokenSearch] = useState("");
@@ -562,6 +568,8 @@ export function TemplateCanvasEditorDialog({
       widthPx: edited?.widthPx ?? orig.widthPx,
       heightPx: edited?.heightPx ?? orig.heightPx,
       align: edited?.align ?? orig.align,
+      offsetXPx: edited?.offsetXPx !== undefined ? edited.offsetXPx : orig.offsetXPx,
+      offsetYPx: edited?.offsetYPx !== undefined ? edited.offsetYPx : orig.offsetYPx,
       orig,
     };
   }
@@ -628,17 +636,35 @@ export function TemplateCanvasEditorDialog({
         widthPx: orig.widthPx,
         heightPx: orig.heightPx,
         align: orig.align,
+        offsetXPx: orig.offsetXPx,
+        offsetYPx: orig.offsetYPx,
       };
+      const hasX = Object.prototype.hasOwnProperty.call(patch, "offsetXPx");
+      const hasY = Object.prototype.hasOwnProperty.call(patch, "offsetYPx");
+      const nextX = hasX
+        ? patch.offsetXPx === undefined
+          ? undefined
+          : Math.round(patch.offsetXPx)
+        : cur.offsetXPx;
+      const nextY = hasY
+        ? patch.offsetYPx === undefined
+          ? undefined
+          : Math.round(patch.offsetYPx)
+        : cur.offsetYPx;
       const nextPatch: CanvasImagePatch = {
         id: imgId,
         widthPx: Math.max(16, Math.round(patch.widthPx ?? cur.widthPx)),
         heightPx: Math.max(12, Math.round(patch.heightPx ?? cur.heightPx)),
         align: patch.align !== undefined ? patch.align : cur.align,
+        offsetXPx: nextX,
+        offsetYPx: nextY,
       };
       const unchanged =
         nextPatch.widthPx === Math.round(orig.widthPx) &&
         nextPatch.heightPx === Math.round(orig.heightPx) &&
-        nextPatch.align === orig.align;
+        nextPatch.align === orig.align &&
+        nextPatch.offsetXPx === orig.offsetXPx &&
+        nextPatch.offsetYPx === orig.offsetYPx;
       if (unchanged) {
         const next = { ...prev };
         delete next[imgId];
@@ -646,6 +672,43 @@ export function TemplateCanvasEditorDialog({
       }
       return { ...prev, [imgId]: nextPatch };
     });
+  }
+
+  function startImageMoveDrag(e: React.PointerEvent, img: CanvasImageItem) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    handleSelectImage(img.id);
+    if (!img.isFloating) return;
+
+    const cur = getImageState(img);
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const baseX = cur.offsetXPx ?? 0;
+    const baseY = cur.offsetYPx ?? 0;
+    const zoomFactor = zoomPct / 100;
+    let moved = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startClientX) / zoomFactor;
+      const dy = (ev.clientY - startClientY) / zoomFactor;
+      if (!moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+      moved = true;
+      updateImagePatch(img.id, {
+        offsetXPx: Math.round(baseX + dx),
+        offsetYPx: Math.round(baseY + dy),
+      });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      dragCleanupRef.current = null;
+    };
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cleanup);
   }
 
   function startImageCornerDrag(e: React.PointerEvent, img: CanvasImageItem) {
@@ -1113,6 +1176,8 @@ export function TemplateCanvasEditorDialog({
     const st = getImageState(origImg);
     const isSel = selectedImageId === origImg.id;
     const isEdited = Boolean(imageEdits[origImg.id]);
+    const deltaX = (st.offsetXPx ?? 0) - (origImg.offsetXPx ?? 0);
+    const deltaY = (st.offsetYPx ?? 0) - (origImg.offsetYPx ?? 0);
 
     return (
       <div
@@ -1123,29 +1188,68 @@ export function TemplateCanvasEditorDialog({
           e.stopPropagation();
           handleSelectImage(origImg.id);
         }}
+        onPointerDown={(e) => startImageMoveDrag(e, origImg)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             handleSelectImage(origImg.id);
           }
         }}
-        className={`group relative inline-block cursor-pointer select-none transition-shadow ${
+        className={`group relative inline-block select-none transition-shadow ${
+          origImg.isFloating ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+        } ${
           isSel
             ? "ring-2 ring-sky-500 ring-offset-1"
             : isEdited
               ? "ring-1 ring-amber-400"
               : "hover:ring-1 hover:ring-sky-400/70"
         }`}
-        style={{ width: `${st.widthPx}px`, height: `${st.heightPx}px` }}
-        title={`Klik untuk atur ukuran gambar (${pxToCm(st.widthPx)} × ${pxToCm(st.heightPx)} cm)`}
+        style={{
+          width: `${st.widthPx}px`,
+          height: `${st.heightPx}px`,
+          transform: deltaX !== 0 || deltaY !== 0 ? `translate(${deltaX}px, ${deltaY}px)` : undefined,
+          zIndex: isSel || deltaX !== 0 || deltaY !== 0 ? 10 : undefined,
+        }}
+        title={
+          origImg.isFloating
+            ? `Seret untuk geser posisi atau atur ukuran (${pxToCm(st.widthPx)} × ${pxToCm(st.heightPx)} cm)`
+            : `Klik untuk atur ukuran gambar (${pxToCm(st.widthPx)} × ${pxToCm(st.heightPx)} cm)`
+        }
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={origImg.dataUrl}
-          alt="Elemen visual Word"
-          draggable={false}
-          className="h-full w-full object-contain"
-        />
+        {origImg.cropRect &&
+        1 - origImg.cropRect.l - origImg.cropRect.r > 0.01 &&
+        1 - origImg.cropRect.t - origImg.cropRect.b > 0.01 ? (
+          (() => {
+            const crop = origImg.cropRect!;
+            const cw = 1 - crop.l - crop.r;
+            const ch = 1 - crop.t - crop.b;
+            return (
+              <div className="relative h-full w-full overflow-hidden">
+                <img
+                  src={origImg.dataUrl}
+                  alt="Elemen visual Word"
+                  draggable={false}
+                  style={{
+                    position: "absolute",
+                    maxWidth: "none",
+                    width: `${(100 / cw).toFixed(3)}%`,
+                    height: `${(100 / ch).toFixed(3)}%`,
+                    left: `-${((crop.l / cw) * 100).toFixed(3)}%`,
+                    top: `-${((crop.t / ch) * 100).toFixed(3)}%`,
+                  }}
+                />
+              </div>
+            );
+          })()
+        ) : (
+          <img
+            src={origImg.dataUrl}
+            alt="Elemen visual Word"
+            draggable={false}
+            className="h-full w-full object-contain"
+          />
+        )}
 
         {isSel && (
           <>
@@ -1336,17 +1440,29 @@ export function TemplateCanvasEditorDialog({
                   {!isDirty && orig.runs.length > 0 ? (
                     orig.runs.map((r, rIdx) => (
                       <span key={rIdx}>
-                        {renderTokenizedText(r.text, viewMode, tokenValues, highlightedToken, r)}
+                        {renderTokenizedText(
+                          r.text,
+                          viewMode === "simulate" ? "simulate" : "tokens",
+                          tokenValues,
+                          highlightedToken,
+                          r
+                        )}
                       </span>
                     ))
                   ) : st.text ? (
-                    renderTokenizedText(st.text, viewMode, tokenValues, highlightedToken, {
-                      bold: st.bold,
-                      italic: st.italic,
-                      underline: st.underline,
-                      fontFamily: st.fontFamily,
-                      fontSizePt: st.fontSizePt,
-                    })
+                    renderTokenizedText(
+                      st.text,
+                      viewMode === "simulate" ? "simulate" : "tokens",
+                      tokenValues,
+                      highlightedToken,
+                      {
+                        bold: st.bold,
+                        italic: st.italic,
+                        underline: st.underline,
+                        fontFamily: st.fontFamily,
+                        fontSizePt: st.fontSizePt,
+                      }
+                    )
                   ) : (
                     <span className="text-[10px] text-transparent hover:text-zinc-300">
                       {"\u00A0"}
@@ -1357,17 +1473,29 @@ export function TemplateCanvasEditorDialog({
             ) : !isDirty && orig.runs.length > 0 ? (
               orig.runs.map((r, rIdx) => (
                 <span key={rIdx}>
-                  {renderTokenizedText(r.text, viewMode, tokenValues, highlightedToken, r)}
+                  {renderTokenizedText(
+                    r.text,
+                    viewMode === "simulate" ? "simulate" : "tokens",
+                    tokenValues,
+                    highlightedToken,
+                    r
+                  )}
                 </span>
               ))
             ) : st.text ? (
-              renderTokenizedText(st.text, viewMode, tokenValues, highlightedToken, {
-                bold: st.bold,
-                italic: st.italic,
-                underline: st.underline,
-                fontFamily: st.fontFamily,
-                fontSizePt: st.fontSizePt,
-              })
+              renderTokenizedText(
+                st.text,
+                viewMode === "simulate" ? "simulate" : "tokens",
+                tokenValues,
+                highlightedToken,
+                {
+                  bold: st.bold,
+                  italic: st.italic,
+                  underline: st.underline,
+                  fontFamily: st.fontFamily,
+                  fontSizePt: st.fontSizePt,
+                }
+              )
             ) : (
               <span className="inline-block select-none">{"\u00A0"}</span>
             )}
@@ -1377,17 +1505,35 @@ export function TemplateCanvasEditorDialog({
     );
   }
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[93vh] max-w-[97vw] flex-col gap-3 sm:max-w-7xl">
-        <DialogHeader className="shrink-0 space-y-2 pb-1">
+  const editorInner = (
+    <>
+      <div className="shrink-0 space-y-2 pb-1">
           <div className="flex flex-wrap items-start justify-between gap-3 pr-8">
             <div className="space-y-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <DialogTitle className="text-base">
-                  Editor Canvas Template —{" "}
-                  {template ? DOC_LABELS[template.docType] ?? template.docType : ""}
-                </DialogTitle>
+                {isPage && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onOpenChange(false)}
+                    className="h-8 text-xs"
+                  >
+                    <ArrowLeft className="mr-1 h-3.5 w-3.5" />
+                    Kembali
+                  </Button>
+                )}
+                {isPage ? (
+                  <h1 className="text-lg font-semibold tracking-tight">
+                    Editor Canvas Template —{" "}
+                    {template ? DOC_LABELS[template.docType] ?? template.docType : ""}
+                  </h1>
+                ) : (
+                  <DialogTitle className="text-base">
+                    Editor Canvas Template —{" "}
+                    {template ? DOC_LABELS[template.docType] ?? template.docType : ""}
+                  </DialogTitle>
+                )}
                 {template && (
                   <Badge variant="outline" className="font-mono text-xs">
                     v{template.version} · {template.originalName}
@@ -1399,9 +1545,15 @@ export function TemplateCanvasEditorDialog({
                   </Badge>
                 )}
               </div>
-              <DialogDescription className="text-xs">
-                Klik teks/sel, gambar/logo, atau garis kolom tabel di kertas untuk memetakan {"{{token}}"} dan mengatur ukurannya langsung sesuai pratinjau Word.
-              </DialogDescription>
+              {isPage ? (
+                <p className="text-xs text-muted-foreground">
+                  Klik teks/sel, gambar/logo, atau garis kolom tabel di kertas untuk memetakan {"{{token}}"} dan mengatur ukurannya langsung sesuai pratinjau Word.
+                </p>
+              ) : (
+                <DialogDescription className="text-xs">
+                  Klik teks/sel, gambar/logo, atau garis kolom tabel di kertas untuk memetakan {"{{token}}"} dan mengatur ukurannya langsung sesuai pratinjau Word.
+                </DialogDescription>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1434,9 +1586,21 @@ export function TemplateCanvasEditorDialog({
                   <Sparkles className="h-3 w-3" />
                   Simulasi Data LOP
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("wordPdf")}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                    viewMode === "wordPdf"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Eye className="h-3 w-3" />
+                  Hasil Word (PDF)
+                </button>
               </div>
 
-              {viewMode === "simulate" && (
+              {(viewMode === "simulate" || viewMode === "wordPdf") && (
                 <Select
                   value={simLopId}
                   onValueChange={(v) => setSimLopId(String(v || "NONE"))}
@@ -1565,7 +1729,12 @@ export function TemplateCanvasEditorDialog({
                         type="button"
                         size="icon"
                         variant={selectedImgState.align === al ? "default" : "ghost"}
-                        onClick={() => updateImagePatch(selectedImgState.id, { align: al })}
+                        onClick={() =>
+                          updateImagePatch(selectedImgState.id, {
+                            align: al,
+                            offsetXPx: undefined,
+                          })
+                        }
                         className="h-7 w-7"
                         title={title}
                       >
@@ -1573,6 +1742,46 @@ export function TemplateCanvasEditorDialog({
                       </Button>
                     ))}
                   </div>
+                  {selectedImgState.orig.isFloating && (
+                    <div className="flex items-center gap-1.5 border-l pl-2">
+                      <label className="flex items-center gap-1 text-[11px]">
+                        <span className="text-muted-foreground">X (cm):</span>
+                        <Input
+                          type="number"
+                          step={0.1}
+                          min={-15}
+                          max={35}
+                          value={pxToCm(selectedImgState.offsetXPx ?? 0)}
+                          onChange={(e) => {
+                            const cm = Number(e.target.value);
+                            if (!Number.isFinite(cm)) return;
+                            updateImagePatch(selectedImgState.id, {
+                              offsetXPx: Math.round(cmToPx(cm)),
+                            });
+                          }}
+                          className="h-7 w-16 px-1.5 text-xs tabular-nums"
+                        />
+                      </label>
+                      <label className="flex items-center gap-1 text-[11px]">
+                        <span className="text-muted-foreground">Y (cm):</span>
+                        <Input
+                          type="number"
+                          step={0.1}
+                          min={-15}
+                          max={35}
+                          value={pxToCm(selectedImgState.offsetYPx ?? 0)}
+                          onChange={(e) => {
+                            const cm = Number(e.target.value);
+                            if (!Number.isFinite(cm)) return;
+                            updateImagePatch(selectedImgState.id, {
+                              offsetYPx: Math.round(cmToPx(cm)),
+                            });
+                          }}
+                          className="h-7 w-16 px-1.5 text-xs tabular-nums"
+                        />
+                      </label>
+                    </div>
+                  )}
                   {template?.docType === "ba-survei" &&
                     selectedImgState.orig.targetPart === "body" && (
                       <Button
@@ -1975,12 +2184,28 @@ export function TemplateCanvasEditorDialog({
               </div>
             )}
           </div>
-        </DialogHeader>
+      </div>
 
         {/* Area Split: Kertas Canvas Word-Faithful + Panel Pemetaan & Struktur */}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">
           <div className="min-h-0 flex-1 overflow-auto rounded-lg border bg-zinc-200/70 p-4 sm:p-6 dark:bg-zinc-900">
-            {loading && !model ? (
+            {viewMode === "wordPdf" && template ? (
+              <div className="flex h-full min-h-[540px] flex-col gap-2">
+                {dirtyCount > 0 && (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                    Ada {dirtyCount} perubahan belum disimpan — klik &quot;Simpan ke Versi Ini&quot; agar hasil PDF Word di bawah ikut diperbarui.
+                  </div>
+                )}
+                <iframe
+                  key={`word-pdf-${template.id}-${simLopId}-${template.uploadedAt}`}
+                  src={`/api/templates/file?id=${encodeURIComponent(template.id)}${
+                    simLopId !== "NONE" ? `&lopId=${encodeURIComponent(simLopId)}` : ""
+                  }&format=pdf#view=FitH`}
+                  title="Hasil Render Word (PDF)"
+                  className="h-full min-h-[500px] w-full flex-1 rounded-md border bg-white"
+                />
+              </div>
+            ) : loading && !model ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Memuat dokumen ke editor canvas...
@@ -2659,7 +2884,7 @@ export function TemplateCanvasEditorDialog({
           </aside>
         </div>
 
-        <DialogFooter className="shrink-0 flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="shrink-0 flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[11px] text-muted-foreground">
             {model
               ? `Kertas: ${pxToCm(model.page.widthPx)}×${pxToCm(model.page.heightPx)} cm · Margin: ${pxToCm(activeMargins.marginTopPx)}/${pxToCm(activeMargins.marginRightPx)}/${pxToCm(activeMargins.marginBottomPx)}/${pxToCm(activeMargins.marginLeftPx)} cm · ${model.page.defaultFontFamily} ${model.page.defaultFontSizePt}pt`
@@ -2672,7 +2897,7 @@ export function TemplateCanvasEditorDialog({
               disabled={savingMode !== null}
               onClick={() => onOpenChange(false)}
             >
-              Tutup
+              {isPage ? "Kembali" : "Tutup"}
             </Button>
             <Button
               type="button"
@@ -2698,7 +2923,22 @@ export function TemplateCanvasEditorDialog({
               Simpan ke Versi Ini
             </Button>
           </div>
-        </DialogFooter>
+        </div>
+    </>
+  );
+
+  if (isPage) {
+    return (
+      <div className="flex h-[calc(100vh-5rem)] min-h-[680px] flex-col gap-3">
+        {editorInner}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex h-[93vh] max-w-[97vw] flex-col gap-3 sm:max-w-7xl">
+        {editorInner}
       </DialogContent>
     </Dialog>
   );

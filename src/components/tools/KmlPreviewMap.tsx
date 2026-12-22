@@ -411,13 +411,14 @@ export default function KmlPreviewMap({
 
       if (feat.type === "Point" && feat.coordinates[0]) {
         const [lat, lon] = feat.coordinates[0];
+        const isShapeIcon = Boolean(feat.iconUrl?.includes("/shapes/"));
         const marker = feat.iconUrl
           ? L.marker([lat, lon], {
               icon: L.icon({
                 iconUrl: feat.iconUrl,
                 iconSize: [24, 24],
-                iconAnchor: [12, 24],
-                popupAnchor: [0, -24],
+                iconAnchor: isShapeIcon ? [12, 12] : [12, 24],
+                popupAnchor: isShapeIcon ? [0, -12] : [0, -24],
               }),
             })
           : L.circleMarker([lat, lon], {

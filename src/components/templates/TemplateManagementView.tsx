@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
@@ -25,15 +27,15 @@ import type {
   TemplateDocType,
   TemplateManifestConfig,
 } from "@/types/opname";
+import { cn } from "@/lib/utils";
 import { SYSTEM_TOKEN_GUIDE } from "@/lib/doc-tokens";
 import { normalizeSurveyEvidenceSettings } from "@/lib/survey-evidence-settings";
 import { useMasterData } from "@/components/master-data/use-master-data";
 import { DocxPreviewDialog } from "@/components/shared/DocxPreviewDialog";
 import { TablePagination, usePagination } from "@/components/shared/TableSortFilter";
 import { SurveyEvidenceSettingsPanel } from "@/components/templates/SurveyEvidenceSettingsPanel";
-import { TemplateCanvasEditorDialog } from "@/components/templates/TemplateCanvasEditorDialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -75,6 +77,7 @@ const DOC_TYPE_LABELS: Record<TemplateDocType, string> = {
   baut: "BAUT",
   "perizinan-pu": "Perizinan PU",
   "perizinan-desa": "Perizinan Desa",
+  "stripmap-pu": "Stripmap PU",
   "kontrak-mandor": "Kontrak Mandor",
   "pengajuan-upah": "Pengajuan Upah",
   "pengajuan-gudang": "Pengajuan Gudang",
@@ -102,6 +105,7 @@ function formatShortDateIndo(iso: string): string {
  * Halaman Manajemen Template (.docx versi terpadu, manifest lampiran, panduan token, dan token kustom).
  */
 export function TemplateManagementView() {
+  const router = useRouter();
   const { data: masterData } = useMasterData();
 
   const [loading, setLoading] = useState(true);
@@ -135,10 +139,9 @@ export function TemplateManagementView() {
   });
   const [savingManifest, setSavingManifest] = useState(false);
 
-  // Dialog Preview Dokumen & Editor Canvas
+  // Dialog Preview Dokumen
   const [previewTarget, setPreviewTarget] = useState<DocTemplateVersion | null>(null);
   const [previewLopId, setPreviewLopId] = useState("NONE");
-  const [canvasTarget, setCanvasTarget] = useState<DocTemplateVersion | null>(null);
 
   // Dialog Konfirmasi Hapus Template
   const [deleteTarget, setDeleteTarget] = useState<DocTemplateVersion | null>(null);
@@ -193,9 +196,10 @@ export function TemplateManagementView() {
       baut: 3,
       "perizinan-pu": 4,
       "perizinan-desa": 5,
-      "kontrak-mandor": 6,
-      "pengajuan-upah": 7,
-      "pengajuan-gudang": 8,
+      "stripmap-pu": 6,
+      "kontrak-mandor": 7,
+      "pengajuan-upah": 8,
+      "pengajuan-gudang": 9,
     };
     return templates
       .filter((t) => docTypeFilter === "ALL" || t.docType === docTypeFilter)
@@ -457,6 +461,7 @@ export function TemplateManagementView() {
                 <SelectItem value="baut">BAUT</SelectItem>
                 <SelectItem value="perizinan-pu">Perizinan PU</SelectItem>
                 <SelectItem value="perizinan-desa">Perizinan Desa</SelectItem>
+                <SelectItem value="stripmap-pu">Stripmap PU</SelectItem>
                 <SelectItem value="kontrak-mandor">Kontrak Pekerjaan Mandor</SelectItem>
                 <SelectItem value="pengajuan-upah">Kontrak Pengajuan Upah</SelectItem>
                 <SelectItem value="pengajuan-gudang">Kontrak Pengajuan Gudang</SelectItem>
@@ -533,6 +538,7 @@ export function TemplateManagementView() {
                   "baut",
                   "perizinan-pu",
                   "perizinan-desa",
+                  "stripmap-pu",
                   "kontrak-mandor",
                   "pengajuan-upah",
                   "pengajuan-gudang",
@@ -604,17 +610,17 @@ export function TemplateManagementView() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setCanvasTarget(tpl)}
-                          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        <Link
+                          href={`/templates/${encodeURIComponent(tpl.id)}`}
+                          className={cn(
+                            buttonVariants({ variant: "ghost", size: "icon" }),
+                            "h-7 w-7 text-muted-foreground hover:text-foreground"
+                          )}
                           aria-label={`Edit di canvas ${tpl.originalName}`}
-                          title="Edit & atur di canvas"
+                          title="Edit & atur di halaman editor"
                         >
                           <LayoutTemplate className="h-3.5 w-3.5" />
-                        </Button>
+                        </Link>
                         <Button
                           type="button"
                           variant="ghost"
@@ -642,10 +648,12 @@ export function TemplateManagementView() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-48">
                             <DropdownMenuItem
-                              onClick={() => setCanvasTarget(tpl)}
+                              render={
+                                <Link href={`/templates/${encodeURIComponent(tpl.id)}`} />
+                              }
                             >
                               <LayoutTemplate />
-                              <span>Edit di Canvas</span>
+                              <span>Edit Template</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => openTemplatePreview(tpl, "NONE")}
@@ -1074,12 +1082,12 @@ export function TemplateManagementView() {
                 onClick={() => {
                   const current = previewTarget;
                   setPreviewTarget(null);
-                  setCanvasTarget(current);
+                  router.push(`/templates/${encodeURIComponent(current.id)}`);
                 }}
                 className="h-8 text-xs"
               >
                 <LayoutTemplate className="mr-1.5 h-3.5 w-3.5" />
-                Edit di Canvas
+                Edit Template
               </Button>
               <Select
                 value={previewLopId}
@@ -1109,24 +1117,6 @@ export function TemplateManagementView() {
             </div>
           )
         }
-      />
-
-      {/* Editor Canvas Template (.docx) */}
-      <TemplateCanvasEditorDialog
-        key={canvasTarget?.id ?? "closed"}
-        template={canvasTarget}
-        lops={masterData.lops}
-        penandatangans={masterData.penandatangans}
-        customTokens={customTokens}
-        onOpenChange={(open) => !open && setCanvasTarget(null)}
-        onSaved={async (savedTpl) => {
-          setCanvasTarget(savedTpl);
-          await loadTemplates();
-        }}
-        onOpenWordPreview={(tpl, lopId) => {
-          setCanvasTarget(null);
-          openTemplatePreview(tpl, lopId);
-        }}
       />
 
       {/* Dialog Konfirmasi Hapus Template */}

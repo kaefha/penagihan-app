@@ -102,6 +102,7 @@ export const NAV_GROUPS: NavGroup[] = [
         description: "Kelola dokumen perizinan proyek untuk instansi PU dan Desa.",
         children: [
           { title: "Perizinan PU", href: "/dokumen/perizinan/pu" },
+          { title: "Stripmap PU", href: "/dokumen/perizinan/stritmappu" },
           { title: "Perizinan Desa", href: "/dokumen/perizinan/desa" },
         ],
       },

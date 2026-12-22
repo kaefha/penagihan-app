@@ -41,6 +41,7 @@ import {
   CadSymbolPickerButton,
 } from "@/components/tools/CadStylePickers";
 import { KmlLayerTree } from "@/components/tools/KmlLayerTree";
+import { RouteSpanGeneratorPanel } from "@/components/tools/RouteSpanGeneratorPanel";
 import type { LatLonBounds, MapStyleMode } from "@/components/tools/KmlPreviewMap";
 import type { DwgReadResult, KmlFeature, KmlParseResult } from "@/types/cad";
 import { Badge } from "@/components/ui/badge";
@@ -407,7 +408,7 @@ function isRoadNearKmlFeatures(
   return false;
 }
 
-type KmlDwgToolMode = "kml-to-dwg" | "read-dwg";
+type KmlDwgToolMode = "kml-to-dwg" | "read-dwg" | "span-generator";
 
 const KML_DWG_TOOL_OPTIONS: Array<{
   id: KmlDwgToolMode;
@@ -428,6 +429,13 @@ const KML_DWG_TOOL_OPTIONS: Array<{
     description:
       "Unggah file .dwg / .dxf untuk inspeksi layer, entitas teks, preview koordinat, serta ekspor balik ke file .kml.",
     icon: Layers,
+  },
+  {
+    id: "span-generator",
+    title: "Generator Titik & Span Rute",
+    description:
+      "Pecah rute ke beberapa Span, atur jarak antar Span, jumlah/jarak titik per meter, kelompokkan layer per Span, set simbol Google Earth per titik, lalu ekspor ke Excel, KML, atau DWG/DXF.",
+    icon: Route,
   },
 ];
 
@@ -2725,6 +2733,39 @@ export default function KmlDwgToolsPage() {
               </div>
             </div>
           )}
+        </TabsContent>
+
+        <TabsContent value="span-generator" className="space-y-4">
+          <RouteSpanGeneratorPanel
+            sharedKmlData={kmlData}
+            sharedKmlFileName={kmlFileName}
+            onSendToKmlToDwg={({
+              fileName,
+              data,
+              featureSymbols: genFeatureSymbols,
+              featureColors: genFeatureColors,
+              layerSymbols: genLayerSymbols,
+              layerColors: genLayerColors,
+            }) => {
+              const allIds: Record<string, boolean> = {};
+              for (const feat of data.features) {
+                allIds[feat.id] = true;
+              }
+              setKmlFileName(fileName);
+              setKmlData(data);
+              setSelectedFeatureIds(allIds);
+              setLayerSymbols(genLayerSymbols);
+              setLayerColors(genLayerColors);
+              setFeatureSymbols(genFeatureSymbols);
+              setFeatureColors(genFeatureColors);
+              setFocusedFeature(null);
+              setCustomBox(null);
+              setActiveTool("kml-to-dwg");
+              toast.success(
+                `Berhasil mengirim ${data.features.length} entitas ke KML → DWG (${Object.keys(genLayerSymbols).length} layer Span).`
+              );
+            }}
+          />
         </TabsContent>
         </Tabs>
       )}

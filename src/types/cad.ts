@@ -6,6 +6,7 @@ export interface KmlFeature {
   type: "Point" | "LineString" | "Polygon";
   color?: string | null;
   iconUrl?: string | null;
+  tintable?: boolean;
   coordinates: [number, number][];
 }
 

@@ -161,6 +161,39 @@ export interface HdpeUsageEntry {
   hdpeAktualMeter: number;
 }
 
+export interface StripmapStation {
+  id: string;
+  km: string;
+  jarakInstalasiL: string;
+  drainaseL: string;
+  bahuJalanL: string;
+  aspal: string;
+  bahuJalanR: string;
+  drainaseR: string;
+  jarakInstalasiR: string;
+  fotoPath?: string;
+  catatan: string;
+}
+
+export interface StripmapDocumentRecord {
+  id: string;
+  title: string;
+  noRuasJalan: string;
+  namaRuasJalan: string;
+  kabupatenKota: string;
+  lokasiSurvey: string;
+  pekerjaan: string;
+  tanggal: string;
+  koordinat: string;
+  signerTitle: string;
+  signerName: string;
+  signerRole: string;
+  signerSignaturePath?: string;
+  stations: StripmapStation[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppDatabase {
   lops: MasterLop[];
   districts: MasterDistrict[];
@@ -324,6 +357,7 @@ export type TemplateDocType =
   | "baut"
   | "perizinan-pu"
   | "perizinan-desa"
+  | "stripmap-pu"
   | KontrakDocType;
 
 export type KontrakSectionKind =
@@ -498,6 +532,10 @@ export interface CanvasImageItem {
   heightPx: number;
   align?: "left" | "center" | "right";
   isRule?: boolean;
+  cropRect?: { l: number; t: number; r: number; b: number };
+  isFloating?: boolean;
+  offsetXPx?: number;
+  offsetYPx?: number;
 }
 
 export interface CanvasPageLayout {
@@ -608,6 +646,8 @@ export interface CanvasImagePatch {
   widthPx: number;
   heightPx: number;
   align?: "left" | "center" | "right";
+  offsetXPx?: number;
+  offsetYPx?: number;
 }
 
 export interface CanvasTablePatch {

@@ -1995,6 +1995,16 @@ def read_dwg_file(input_path: str, work_dir: str, source_crs: str = "EPSG:32647"
     }
 
 
+def hex_to_kml_color(hex_str: Optional[str], alpha: str = "ff") -> Optional[str]:
+    if not hex_str:
+        return None
+    clean = str(hex_str).strip().lstrip("#")
+    if len(clean) != 6:
+        return None
+    r, g, b = clean[0:2], clean[2:4], clean[4:6]
+    return f"{alpha}{b}{g}{r}".lower()
+
+
 def export_kml_file(payload_path: str, output_kml_path: str) -> Dict[str, Any]:
     with open(payload_path, "r", encoding="utf-8") as f:
         payload = json.load(f)
@@ -2007,6 +2017,54 @@ def export_kml_file(payload_path: str, output_kml_path: str) -> Dict[str, Any]:
     kml_el = ET.Element("kml", xmlns="http://www.opengis.net/kml/2.2")
     doc_el = ET.SubElement(kml_el, "Document")
     ET.SubElement(doc_el, "name").text = doc_name
+
+    style_registry: Dict[Tuple[str, str, str, float, bool], str] = {}
+
+    def get_or_register_style(
+        ftype: str,
+        icon_url: str,
+        color_hex: str,
+        scale: float,
+        tintable: bool,
+    ) -> Optional[str]:
+        if not icon_url and not color_hex:
+            return None
+        key = (ftype, icon_url, color_hex, round(scale, 2), tintable)
+        if key in style_registry:
+            return style_registry[key]
+        style_id = f"sty-{len(style_registry) + 1}"
+        style_registry[key] = style_id
+
+        st_el = ET.SubElement(doc_el, "Style", id=style_id)
+        kml_col = hex_to_kml_color(color_hex)
+
+        if ftype == "Point":
+            is_el = ET.SubElement(st_el, "IconStyle")
+            if kml_col and (tintable or not icon_url):
+                ET.SubElement(is_el, "color").text = kml_col
+            ET.SubElement(is_el, "scale").text = f"{max(0.4, scale):.2f}"
+            if icon_url:
+                ic_el = ET.SubElement(is_el, "Icon")
+                ET.SubElement(ic_el, "href").text = icon_url
+                if "/pushpin/" in icon_url or "/paddle/" in icon_url:
+                    ET.SubElement(is_el, "hotSpot", x="0.5", y="0.0", xunits="fraction", yunits="fraction")
+                else:
+                    ET.SubElement(is_el, "hotSpot", x="0.5", y="0.5", xunits="fraction", yunits="fraction")
+        elif ftype == "LineString":
+            ls_el = ET.SubElement(st_el, "LineStyle")
+            if kml_col:
+                ET.SubElement(ls_el, "color").text = kml_col
+            ET.SubElement(ls_el, "width").text = "3"
+        elif ftype == "Polygon":
+            ls_el = ET.SubElement(st_el, "LineStyle")
+            if kml_col:
+                ET.SubElement(ls_el, "color").text = kml_col
+            ET.SubElement(ls_el, "width").text = "2"
+            ps_el = ET.SubElement(st_el, "PolyStyle")
+            poly_col = hex_to_kml_color(color_hex, alpha="44")
+            if poly_col:
+                ET.SubElement(ps_el, "color").text = poly_col
+        return style_id
 
     grouped: Dict[str, List[Dict[str, Any]]] = {}
     for feat in features:
@@ -2023,7 +2081,15 @@ def export_kml_file(payload_path: str, output_kml_path: str) -> Dict[str, Any]:
                 ET.SubElement(pm, "description").text = feat["description"]
 
             coords = feat.get("coordinates", [])
-            ftype = feat.get("type")
+            ftype = str(feat.get("type") or "")
+            icon_url = str(feat.get("iconUrl") or "").strip()
+            color_hex = str(feat.get("color") or "").strip()
+            icon_scale = float(feat.get("iconScale") or 1.1)
+            tintable = bool(feat.get("tintable", False))
+            style_id = get_or_register_style(ftype, icon_url, color_hex, icon_scale, tintable)
+            if style_id:
+                ET.SubElement(pm, "styleUrl").text = f"#{style_id}"
+
             coord_str = " ".join(f"{lon:.7f},{lat:.7f},0" for lat, lon in coords)
 
             if ftype == "Point" and coords:

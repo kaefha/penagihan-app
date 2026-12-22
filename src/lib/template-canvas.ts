@@ -410,6 +410,45 @@ function formatNumberingCounter(counter: number, rule: NumberingLevelRule): stri
   return rule.lvlText.replace(/%\d+/g, token) || `${token}.`;
 }
 
+function parseSrcRect(dXml: string): { l: number; t: number; r: number; b: number } | undefined {
+  const m = dXml.match(/<a:srcRect\b([^>]*)(?:\/>|>)/);
+  if (!m) return undefined;
+  const attrs = m[1];
+  const getVal = (key: string) => {
+    const am = attrs.match(new RegExp(`\\b${key}="(-?\\d+)"`));
+    return am ? Math.max(0, Number(am[1]) / 100000) : 0;
+  };
+  const l = getVal("l");
+  const t = getVal("t");
+  const r = getVal("r");
+  const b = getVal("b");
+  if (l === 0 && t === 0 && r === 0 && b === 0) return undefined;
+  if (1 - l - r <= 0.01 || 1 - t - b <= 0.01) return undefined;
+  return { l, t, r, b };
+}
+
+function parseDrawingAnchorOffsets(dXml: string): {
+  isFloating: boolean;
+  offsetXPx?: number;
+  offsetYPx?: number;
+  align?: "left" | "center" | "right";
+} {
+  const isFloating = /<wp:anchor\b/.test(dXml);
+  if (!isFloating) return { isFloating: false };
+  const posHX = dXml.match(/<wp:positionH\b[^>]*>[\s\S]*?<wp:posOffset>(-?\d+)<\/wp:posOffset>/);
+  const posVY = dXml.match(/<wp:positionV\b[^>]*>[\s\S]*?<wp:posOffset>(-?\d+)<\/wp:posOffset>/);
+  const alignM = dXml.match(/<wp:positionH\b[^>]*>[\s\S]*?<wp:align>([^<]+)<\/wp:align>/);
+  const rawAlign = alignM?.[1];
+  const align: "left" | "center" | "right" | undefined =
+    rawAlign === "left" || rawAlign === "center" || rawAlign === "right" ? rawAlign : undefined;
+  return {
+    isFloating: true,
+    offsetXPx: posHX ? Math.round(Number(posHX[1]) / 9525) : 0,
+    offsetYPx: posVY ? Math.round(Number(posVY[1]) / 9525) : 0,
+    align,
+  };
+}
+
 function extractParagraphRunsAndDrawings(
   pXml: string,
   paraIndex: number,
@@ -471,6 +510,7 @@ function extractParagraphRunsAndDrawings(
       if (widthPx > 120 && heightPx <= 8) {
         hasHorizontalRule = true;
       } else if (embedId && docMediaMap.has(embedId)) {
+        const anchorInfo = parseDrawingAnchorOffsets(dXml);
         imageItems.push({
           id: `doc:${paraIndex}:${curDrawIdx}`,
           targetPart: "body",
@@ -480,6 +520,11 @@ function extractParagraphRunsAndDrawings(
           dataUrl: docMediaMap.get(embedId)!,
           widthPx: Math.max(16, widthPx || 120),
           heightPx: Math.max(8, heightPx || 80),
+          cropRect: parseSrcRect(dXml),
+          isFloating: anchorInfo.isFloating,
+          offsetXPx: anchorInfo.offsetXPx,
+          offsetYPx: anchorInfo.offsetYPx,
+          align: anchorInfo.align,
         });
       }
     }
@@ -852,6 +897,7 @@ export async function parseDocxToCanvasModel(docxBuf: Buffer): Promise<CanvasDoc
             ? "center"
             : "left";
 
+      const anchorInfo = parseDrawingAnchorOffsets(dXml);
       headerImages.push(dataUrl);
       headerItems.push({
         id: `hdr:${target.resolvedPath}:${curIdx}`,
@@ -862,6 +908,10 @@ export async function parseDocxToCanvasModel(docxBuf: Buffer): Promise<CanvasDoc
         widthPx,
         heightPx,
         align,
+        cropRect: parseSrcRect(dXml),
+        isFloating: anchorInfo.isFloating,
+        offsetXPx: anchorInfo.offsetXPx,
+        offsetYPx: anchorInfo.offsetYPx,
       });
     }
     // Render header pertama yang memiliki gambar agar kop tidak ganda untuk dokumen multi-section
@@ -1202,10 +1252,24 @@ function patchSingleDrawingXml(dXml: string, patch: CanvasImagePatch): string {
     `$1<a:ext cx="${cx}" cy="${cy}"/>$2`
   );
 
-  if (patch.align && /<wp:positionH\b/.test(updated)) {
+  if (patch.offsetXPx !== undefined && /<wp:positionH\b/.test(updated)) {
+    const posOffsetX = Math.round(patch.offsetXPx * 9525);
+    updated = updated.replace(
+      /<wp:positionH\b([^>]*)>[\s\S]*?<\/wp:positionH>/,
+      `<wp:positionH$1><wp:posOffset>${posOffsetX}</wp:posOffset></wp:positionH>`
+    );
+  } else if (patch.align && /<wp:positionH\b/.test(updated)) {
     updated = updated.replace(
       /<wp:positionH\b[^>]*>[\s\S]*?<\/wp:positionH>/,
       `<wp:positionH relativeFrom="margin"><wp:align>${patch.align}</wp:align></wp:positionH>`
+    );
+  }
+
+  if (patch.offsetYPx !== undefined && /<wp:positionV\b/.test(updated)) {
+    const posOffsetY = Math.round(patch.offsetYPx * 9525);
+    updated = updated.replace(
+      /<wp:positionV\b([^>]*)>[\s\S]*?<\/wp:positionV>/,
+      `<wp:positionV$1><wp:posOffset>${posOffsetY}</wp:posOffset></wp:positionV>`
     );
   }
 

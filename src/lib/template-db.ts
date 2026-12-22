@@ -24,6 +24,7 @@ export const ALLOWED_TEMPLATE_DOC_TYPES = new Set<TemplateDocType>([
   "baut",
   "perizinan-pu",
   "perizinan-desa",
+  "stripmap-pu",
   "kontrak-mandor",
   "pengajuan-upah",
   "pengajuan-gudang",
@@ -87,6 +88,18 @@ export async function readTemplatesDb(): Promise<TemplatesDatabase> {
 export async function writeTemplatesDb(db: TemplatesDatabase): Promise<void> {
   await fs.mkdir(path.dirname(TEMPLATES_META_PATH), { recursive: true });
   await fs.writeFile(TEMPLATES_META_PATH, JSON.stringify(db, null, 2), "utf-8");
+}
+
+/**
+ * Ambil path file template `.docx` yang sedang aktif untuk jenis dokumen tertentu.
+ */
+export async function getActiveTemplateFilePath(
+  docType: TemplateDocType
+): Promise<string | null> {
+  const db = await readTemplatesDb();
+  const active = db.templates.find((t) => t.docType === docType && t.active);
+  if (!active) return null;
+  return resolveTemplateFilePath(docType, active.fileName);
 }
 
 export function resolveTemplateFilePath(

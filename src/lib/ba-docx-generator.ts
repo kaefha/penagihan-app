@@ -2170,7 +2170,8 @@ export function buildBaTokenMapForLop({
   const safeDocType: BaDocType =
     docType === "kontrak-mandor" ||
     docType === "pengajuan-upah" ||
-    docType === "pengajuan-gudang"
+    docType === "pengajuan-gudang" ||
+    docType === "stripmap-pu"
       ? "ba-survei"
       : docType;
 

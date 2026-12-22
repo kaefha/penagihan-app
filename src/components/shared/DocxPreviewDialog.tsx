@@ -51,8 +51,9 @@ export function DocxPreviewDialog({
       if (containerRef.current) containerRef.current.innerHTML = "";
 
       try {
-        const sep = docxUrl.includes("?") ? "&" : "?";
-        const pdfEndpoint = `${docxUrl}${sep}format=pdf`;
+        const pdfEndpoint = /([?&])format=[^&]*/i.test(docxUrl)
+          ? docxUrl.replace(/([?&])format=[^&]*/i, "$1format=pdf")
+          : `${docxUrl}${docxUrl.includes("?") ? "&" : "?"}format=pdf`;
         const pdfRes = await fetch(pdfEndpoint, {
           cache: "no-store",
           signal: controller.signal,
@@ -118,7 +119,7 @@ export function DocxPreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[95vw] sm:max-w-6xl">
+      <DialogContent className="w-[96vw] max-w-[96vw] sm:max-w-[96vw]">
         <DialogHeader className="space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
             <div>
@@ -143,7 +144,7 @@ export function DocxPreviewDialog({
           </div>
         </DialogHeader>
 
-        <div className="relative h-[76vh] overflow-auto rounded-lg border bg-zinc-200/70 dark:bg-zinc-900">
+        <div className="relative h-[82vh] overflow-auto rounded-lg border bg-zinc-200/70 dark:bg-zinc-900">
           {loading && (
             <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
