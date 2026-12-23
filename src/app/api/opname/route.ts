@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/local-db";
 import { readLopDetail } from "@/lib/lop-detail-db";
+import {
+  belongsToWorkspace,
+  getActiveWorkspaceContext,
+} from "@/lib/workspace-db";
+import { DEFAULT_WORKSPACE_ID } from "@/types/workspace";
 import type { HdpeUsageEntry, KasbonEntry, ProgressEntry } from "@/types/opname";
 
 export const dynamic = "force-dynamic";
@@ -9,12 +14,40 @@ type OpnameDbEntity = "progressEntries" | "kasbonEntries" | "hdpeUsages";
 type OpnameEntity = OpnameDbEntity | "syncFromBoq";
 
 export async function GET() {
+  const ctx = await getActiveWorkspaceContext();
+  const activeWsId = ctx ? ctx.activeWorkspaceId : DEFAULT_WORKSPACE_ID;
   const db = await readDb();
-  return NextResponse.json(db);
+  return NextResponse.json({
+    ...db,
+    lops: db.lops.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
+    mandors: db.mandors.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
+    mandorPrices: db.mandorPrices.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    kontraks: db.kontraks.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
+    suratPesanans: db.suratPesanans.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    personels: db.personels.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
+    penandatangans: db.penandatangans.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    progressEntries: db.progressEntries.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    kasbonEntries: db.kasbonEntries.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    hdpeUsages: db.hdpeUsages.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+  });
 }
 
 export async function POST(request: Request) {
   try {
+    const ctx = await getActiveWorkspaceContext();
+    const activeWsId = ctx?.activeWorkspaceId ?? DEFAULT_WORKSPACE_ID;
     const body = (await request.json()) as {
       entity: OpnameEntity;
       item: Record<string, unknown>;
@@ -24,6 +57,7 @@ export async function POST(request: Request) {
     if (body.entity === "progressEntries") {
       const created: ProgressEntry = {
         id: `prog-${Date.now()}`,
+        workspaceId: activeWsId,
         tanggal: String(body.item.tanggal || ""),
         lopId: String(body.item.lopId || ""),
         designatorId: String(body.item.designatorId || ""),
@@ -42,6 +76,7 @@ export async function POST(request: Request) {
     if (body.entity === "kasbonEntries") {
       const created: KasbonEntry = {
         id: `ksb-${Date.now()}`,
+        workspaceId: activeWsId,
         tanggal: String(body.item.tanggal || ""),
         lopId: String(body.item.lopId || ""),
         rincian: String(body.item.rincian || ""),
@@ -57,10 +92,14 @@ export async function POST(request: Request) {
       const lopId = String(body.item.lopId || "");
       const mandorId = String(body.item.mandorId || "");
       const existingIdx = db.hdpeUsages.findIndex(
-        (h) => h.lopId === lopId && h.mandorId === mandorId
+        (h) =>
+          belongsToWorkspace(h.workspaceId, activeWsId) &&
+          h.lopId === lopId &&
+          h.mandorId === mandorId
       );
       const entry: HdpeUsageEntry = {
         id: existingIdx >= 0 ? db.hdpeUsages[existingIdx].id : `hdpe-${Date.now()}`,
+        workspaceId: existingIdx >= 0 ? (db.hdpeUsages[existingIdx].workspaceId || activeWsId) : activeWsId,
         lopId,
         mandorId,
         hdpeDesainMeter: Number(body.item.hdpeDesainMeter || 0),
@@ -78,8 +117,12 @@ export async function POST(request: Request) {
     if (body.entity === "syncFromBoq") {
       const targetLopId = String(body.item?.lopId || "").trim();
       const targetLops = targetLopId
-        ? db.lops.filter((l) => l.id === targetLopId)
-        : db.lops.filter((l) => Boolean(l.mandorId));
+        ? db.lops.filter(
+            (l) => l.id === targetLopId && belongsToWorkspace(l.workspaceId, activeWsId)
+          )
+        : db.lops.filter(
+            (l) => Boolean(l.mandorId) && belongsToWorkspace(l.workspaceId, activeWsId)
+          );
       const today = new Date().toISOString().slice(0, 10);
       let syncedHdpe = 0;
       let syncedProgress = 0;
@@ -126,6 +169,7 @@ export async function POST(request: Request) {
             const pct = drm > 0 ? Math.min(100, Math.round((aktual / drm) * 100)) : 100;
             db.progressEntries.push({
               id: `prog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              workspaceId: activeWsId,
               tanggal: today,
               lopId: lop.id,
               designatorId: row.designatorId,

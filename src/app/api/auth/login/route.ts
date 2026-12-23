@@ -1,27 +1,44 @@
 import { NextResponse } from "next/server";
+import { getSessionTtlSeconds } from "@/lib/auth-server";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/session";
+import { findUserByLogin, sanitizeUser, verifyUserPassword } from "@/lib/users-db";
 
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as { username?: string; password?: string };
-    const username = body.username?.trim() ?? "";
+    const identifier = body.username?.trim() ?? "";
     const password = body.password ?? "";
 
-    const validUsername = process.env.AUTH_USERNAME || "admin";
-    const validPassword = process.env.AUTH_PASSWORD || "admin123";
-
-    if (username !== validUsername || password !== validPassword) {
+    const user = await findUserByLogin(identifier);
+    if (!user || !verifyUserPassword(password, user.passwordHash)) {
       return NextResponse.json(
-        { error: "Username atau password salah." },
+        { error: "Username / email atau password salah." },
         { status: 401 }
       );
     }
 
-    const hours = Number(process.env.AUTH_SESSION_HOURS || "8");
-    const ttlSeconds = Number.isFinite(hours) && hours > 0 ? Math.floor(hours * 3600) : 8 * 3600;
-    const token = await createSessionToken(username, ttlSeconds);
+    if (!user.active) {
+      return NextResponse.json(
+        { error: "Akun ini sedang dinonaktifkan. Hubungi Administrator." },
+        { status: 403 }
+      );
+    }
 
-    const response = NextResponse.json({ ok: true, username });
+    const ttlSeconds = getSessionTtlSeconds();
+    const token = await createSessionToken(
+      {
+        userId: user.id,
+        username: user.username,
+        name: user.name,
+        role: user.role,
+      },
+      ttlSeconds
+    );
+
+    const response = NextResponse.json({
+      ok: true,
+      user: sanitizeUser(user),
+    });
     response.cookies.set({
       name: SESSION_COOKIE_NAME,
       value: token,

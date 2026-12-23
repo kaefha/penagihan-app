@@ -1053,8 +1053,8 @@ export function DesignatorKhsManager() {
               </label>
             </div>
 
-            <div className="max-h-72 overflow-auto rounded-md border">
-              <Table>
+            <div className="space-y-2">
+              <Table containerClassName="max-h-72">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Designator</TableHead>
@@ -1083,7 +1083,7 @@ export function DesignatorKhsManager() {
                 </TableBody>
               </Table>
               {importRows.length > 50 && (
-                <p className="border-t bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+                <p className="rounded-lg border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
                   Menampilkan 50 baris pertama dari total {importRows.length} baris yang akan diimpor.
                 </p>
               )}

@@ -410,7 +410,7 @@ export function generatedToKmlBundle(
       ...baseRouteFeature,
       id: `base-${baseRouteFeature.id}`,
       layer: "Rute Asli",
-      color: "#94a3b8",
+      color: "#facc15",
     });
   }
 

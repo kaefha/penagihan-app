@@ -162,8 +162,8 @@ export function GoogleEarthSymbolPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         type="button"
-        className={`flex w-full items-center justify-between gap-1.5 rounded-md border bg-background text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
-          compact ? "h-7 px-1.5 text-[11px]" : "h-8 px-2.5 text-xs"
+        className={`flex w-full items-center justify-between gap-1.5 rounded-lg border border-input bg-background text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+          compact ? "h-8 px-2 text-xs" : "h-9 px-3 text-sm"
         }`}
         title={current.label}
       >

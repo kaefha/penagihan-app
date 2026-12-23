@@ -7,7 +7,9 @@ export async function proxy(request: NextRequest) {
 
   if (
     pathname.startsWith("/survei-lapangan") ||
-    pathname.startsWith("/api/public/survei")
+    pathname.startsWith("/api/public/survei") ||
+    pathname === "/login-hero.jpg" ||
+    pathname === "/logo-mai.png"
   ) {
     return NextResponse.next();
   }
@@ -36,6 +38,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api/auth|_next/static|_next/image|icon.png|favicon.ico).*)",
+    "/((?!api/auth|_next/static|_next/image|icon.png|favicon.ico|login-hero\\.jpg|logo-mai\\.png).*)",
   ],
 };

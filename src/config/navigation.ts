@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Map,
   MapPin,
+  Settings,
   ShieldCheck,
 } from "lucide-react";
 
@@ -121,7 +122,12 @@ export const NAV_GROUPS: NavGroup[] = [
         title: "KML & DWG Tools",
         href: "/tools/kml-dwg",
         icon: Map,
-        description: "Baca file .kml / .dwg dan konversi .kml ke .dwg.",
+        description: "Konversi KML ↔ DWG dan generator titik & span rute.",
+        children: [
+          { title: "KML / KMZ → DWG", href: "/tools/kml-dwg/kml-to-dwg" },
+          { title: "DWG / DXF → KML", href: "/tools/kml-dwg/read-dwg" },
+          { title: "Generator Titik & Span", href: "/tools/kml-dwg/span-generator" },
+        ],
       },
       {
         title: "Master Data",
@@ -141,7 +147,15 @@ export const NAV_GROUPS: NavGroup[] = [
           { title: "Personel", href: "/master-data/personel" },
           { title: "Penandatangan", href: "/master-data/penandatangan" },
           { title: "Retensi & HDPE", href: "/master-data/pengaturan" },
+          { title: "Project / Workspace", href: "/master-data/projects" },
+          { title: "User", href: "/master-data/users" },
         ],
+      },
+      {
+        title: "Pengaturan",
+        href: "/settings",
+        icon: Settings,
+        description: "Atur mode tampilan dan tema warna aplikasi.",
       },
     ],
   },
@@ -161,6 +175,9 @@ export function findNavByPath(pathname: string): { group: string; item: NavItem;
         const sub = item.children.find((c) => isNavHrefActive(pathname, c.href));
         if (sub) {
           return { group: group.label, item, subTitle: sub.title };
+        }
+        if (isNavHrefActive(pathname, item.href)) {
+          return { group: group.label, item };
         }
       }
     }

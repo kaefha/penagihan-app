@@ -17,11 +17,13 @@ import {
 export function RowActionMenu({
   ariaLabel,
   detailHref,
+  onDetail,
   onEdit,
   onDelete,
 }: {
   ariaLabel: string;
   detailHref?: string;
+  onDetail?: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -39,6 +41,12 @@ export function RowActionMenu({
           <DropdownMenuItem render={<Link href={detailHref} />}>
             <Eye />
             <span>Lihat Detail</span>
+          </DropdownMenuItem>
+        )}
+        {!detailHref && onDetail && (
+          <DropdownMenuItem onClick={onDetail}>
+            <Eye />
+            <span>Lihat Profil</span>
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onClick={onEdit}>

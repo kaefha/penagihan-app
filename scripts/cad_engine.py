@@ -1,5 +1,6 @@
 import base64
 import glob
+import hashlib
 import json
 import math
 import os
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -111,9 +113,12 @@ def setup_cad_symbols(doc: Any) -> None:
     if "SYM_SOLID_DOT" not in doc.blocks:
         blk = doc.blocks.new(name="SYM_SOLID_DOT")
         blk.add_circle((0, 0), radius=1.5, dxfattribs=b_attrs)
-        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
-        edge_path = hatch.paths.add_edge_path()
-        edge_path.add_arc(center=(0, 0), radius=1.5, start_angle=0, end_angle=360)
+        blk.add_lwpolyline(
+            [(-0.75, 0.0, 0.0, 0.0, 1.0), (0.75, 0.0, 0.0, 0.0, 1.0)],
+            format="xyseb",
+            close=True,
+            dxfattribs={**b_attrs, "const_width": 1.5},
+        )
 
     if "SYM_ODF_OTB" not in doc.blocks:
         blk = doc.blocks.new(name="SYM_ODF_OTB")
@@ -135,8 +140,7 @@ def setup_cad_symbols(doc: Any) -> None:
         blk = doc.blocks.new(name="SYM_ODP_AERIAL_NEW")
         pts = [(0.0, 1.65), (1.55, -1.25), (-1.55, -1.25)]
         blk.add_lwpolyline(pts, close=True, dxfattribs=b_attrs)
-        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
-        hatch.paths.add_polyline_path(pts, is_closed=True)
+        blk.add_solid(pts, dxfattribs=b_attrs)
 
     if "SYM_ODP_PEDESTAL" not in doc.blocks:
         blk = doc.blocks.new(name="SYM_ODP_PEDESTAL")
@@ -152,8 +156,7 @@ def setup_cad_symbols(doc: Any) -> None:
         blk = doc.blocks.new(name="SYM_ODP_DINDING_NEW")
         pts = [(-1.55, 1.25), (1.55, 1.25), (0.0, -1.65)]
         blk.add_lwpolyline(pts, close=True, dxfattribs=b_attrs)
-        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
-        hatch.paths.add_polyline_path(pts, is_closed=True)
+        blk.add_solid(pts, dxfattribs=b_attrs)
 
     if "SYM_OTP" not in doc.blocks:
         blk = doc.blocks.new(name="SYM_OTP")
@@ -217,9 +220,12 @@ def setup_cad_symbols(doc: Any) -> None:
     if "SYM_TIANG_7M_BARU" not in doc.blocks:
         blk = doc.blocks.new(name="SYM_TIANG_7M_BARU")
         blk.add_circle((0.0, 0.0), radius=1.35, dxfattribs=b_attrs)
-        hatch = blk.add_hatch(color=256, dxfattribs={"layer": "0"})
-        edge_path = hatch.paths.add_edge_path()
-        edge_path.add_arc(center=(0.0, 0.0), radius=1.35, start_angle=0, end_angle=360)
+        blk.add_lwpolyline(
+            [(-0.675, 0.0, 0.0, 0.0, 1.0), (0.675, 0.0, 0.0, 0.0, 1.0)],
+            format="xyseb",
+            close=True,
+            dxfattribs={**b_attrs, "const_width": 1.35},
+        )
 
     if "SYM_TIANG_7M_EXIST" not in doc.blocks:
         blk = doc.blocks.new(name="SYM_TIANG_7M_EXIST")
@@ -622,11 +628,15 @@ EXCLUDED_HIGHWAY_TYPES = {"proposed", "construction", "abandoned", "razed", "ele
 WATERWAY_TYPES = {"river", "stream", "canal", "drain", "ditch", "brook"}
 
 OVERPASS_ENDPOINTS = [
-    ("https://overpass.openstreetmap.fr/api/interpreter", 28),
-    ("https://overpass-api.de/api/interpreter", 6),
-    ("https://lz4.overpass-api.de/api/interpreter", 6),
+    ("https://overpass-api.de/api/interpreter", 12),
+    ("https://lz4.overpass-api.de/api/interpreter", 12),
+    ("https://overpass.private.coffee/api/interpreter", 12),
+    ("https://overpass.openstreetmap.fr/api/interpreter", 12),
 ]
 _DEAD_OVERPASS_ENDPOINTS: set = set()
+_PREFERRED_OVERPASS_ENDPOINT: Optional[str] = None
+_OSM_CACHE_DIR = os.path.join(os.getcwd(), "data", "cache", "osm")
+_OSM_CACHE_TTL_SEC = 24 * 3600
 
 
 def _parse_overpass_payload(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -648,6 +658,8 @@ def _parse_overpass_payload(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
             tags = el.get("tags", {})
             if "waterway" in tags:
                 ww = tags["waterway"]
+                if ww not in WATERWAY_TYPES:
+                    continue
                 name = tags.get("name") or f"Sungai ({ww})"
                 hw_val = f"waterway:{ww}"
             else:
@@ -674,6 +686,7 @@ def _parse_overpass_payload(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _post_overpass_query(query: str) -> List[Dict[str, Any]]:
+    global _PREFERRED_OVERPASS_ENDPOINT
     data = urllib.parse.urlencode({"data": query}).encode("utf-8")
     payload: Optional[Dict[str, Any]] = None
     last_error: Optional[Exception] = None
@@ -681,6 +694,12 @@ def _post_overpass_query(query: str) -> List[Dict[str, Any]]:
     active_endpoints = [
         (ep, to) for (ep, to) in OVERPASS_ENDPOINTS if ep not in _DEAD_OVERPASS_ENDPOINTS
     ] or OVERPASS_ENDPOINTS
+
+    if _PREFERRED_OVERPASS_ENDPOINT:
+        active_endpoints = sorted(
+            active_endpoints,
+            key=lambda item: 0 if item[0] == _PREFERRED_OVERPASS_ENDPOINT else 1,
+        )
 
     for endpoint, req_timeout in active_endpoints:
         try:
@@ -694,10 +713,17 @@ def _post_overpass_query(query: str) -> List[Dict[str, Any]]:
                 if not raw.lstrip().startswith("{"):
                     raise RuntimeError("Respon bukan JSON valid")
                 payload = json.loads(raw)
+                _PREFERRED_OVERPASS_ENDPOINT = endpoint
                 break
         except Exception as exc:
             last_error = exc
-            if "timed out" in str(exc).lower() or "refused" in str(exc).lower():
+            err_lower = str(exc).lower()
+            if (
+                "timed out" in err_lower
+                or "refused" in err_lower
+                or "429" in err_lower
+                or "504" in err_lower
+            ):
                 _DEAD_OVERPASS_ENDPOINTS.add(endpoint)
             continue
 
@@ -905,31 +931,64 @@ def _sample_feature_corridor_points(
     return sampled
 
 
+def _read_osm_cache(cache_key: str) -> Optional[List[Dict[str, Any]]]:
+    try:
+        cache_path = os.path.join(_OSM_CACHE_DIR, f"{cache_key}.json")
+        stat = os.stat(cache_path)
+        if time.time() - stat.st_mtime > _OSM_CACHE_TTL_SEC:
+            return None
+        with open(cache_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            return data
+    except Exception:
+        pass
+    return None
+
+
+def _write_osm_cache(cache_key: str, roads: List[Dict[str, Any]]) -> None:
+    try:
+        os.makedirs(_OSM_CACHE_DIR, exist_ok=True)
+        cache_path = os.path.join(_OSM_CACHE_DIR, f"{cache_key}.json")
+        with open(cache_path, "w", encoding="utf-8") as fh:
+            json.dump(roads, fh)
+    except Exception:
+        pass
+
+
 def fetch_osm_roads_for_features(
     features: List[Dict[str, Any]], buffer_meters: float = 150.0
 ) -> List[Dict[str, Any]]:
     radius_m = int(max(120.0, min(500.0, buffer_meters)))
     sampled_pts = _sample_feature_corridor_points(features, float(radius_m))
 
-    # Strategi Utama: Overpass `around:` per chunk ~75 titik (sangat cepat & tepat di sepanjang koridor 25km+)
+    cache_key = ""
     if sampled_pts:
-        chunk_size = 75
+        sig_payload = json.dumps({"r": radius_m, "pts": sampled_pts}, separators=(",", ":"))
+        cache_key = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()[:24]
+        cached = _read_osm_cache(cache_key)
+        if cached is not None:
+            return cached
+
+    # Strategi Utama: Overpass `around:` per chunk ~100 titik (lebih cepat & paralel)
+    if sampled_pts:
+        chunk_size = 100
         seen_ids = set()
         merged: List[Dict[str, Any]] = []
-        overpass_ok = True
+        success_chunks = 0
 
         chunks = [sampled_pts[i : i + chunk_size] for i in range(0, len(sampled_pts), chunk_size)]
         queries: List[str] = []
         for ch in chunks:
             coord_str = ",".join(f"{lat},{lon}" for lat, lon in ch)
             queries.append(
-                f'[out:json][timeout:25];'
+                f'[out:json][timeout:15];'
                 f'(way["highway"](around:{radius_m},{coord_str});'
-                f'way["waterway"~"^(river|stream|canal|drain|ditch|brook)$"](around:{radius_m},{coord_str}););'
+                f'way["waterway"](around:{radius_m},{coord_str}););'
                 f'out body;>;out skel qt;'
             )
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
+        with ThreadPoolExecutor(max_workers=4) as executor:
             futures = [executor.submit(_post_overpass_query, q) for q in queries]
             for fut in as_completed(futures):
                 try:
@@ -937,10 +996,13 @@ def fetch_osm_roads_for_features(
                         if r["id"] not in seen_ids:
                             seen_ids.add(r["id"])
                             merged.append(r)
+                    success_chunks += 1
                 except Exception:
-                    overpass_ok = False
+                    continue
 
-        if overpass_ok and (merged or len(sampled_pts) > 0):
+        if success_chunks > 0:
+            if cache_key and merged:
+                _write_osm_cache(cache_key, merged)
             return merged
 
     # Fallback ke koridor tile kecil pada OSM v0.6 API (~1.6 km per sel) bila Overpass down
@@ -1195,7 +1257,8 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
     msp = doc.modelspace()
     utm_xs: List[float] = []
     utm_ys: List[float] = []
-    placed_label_boxes: List[Tuple[float, float, float, float]] = []
+    placed_label_grid: Dict[Tuple[int, int], List[Tuple[float, float, float, float]]] = {}
+    _LABEL_CELL = 60.0
     unit_scale_cache: Dict[str, float] = {}
 
     def get_unit_symbol_scale(block_name: str) -> float:
@@ -1235,18 +1298,45 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
 
         x = anchor_x
         y = anchor_y
-        for _ in range(30):
+        chosen_box = (x, y - est_h, x + est_w, y)
+        for _ in range(20):
             box = (x, y - est_h, x + est_w, y)
-            overlaps = any(
-                not (box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3])
-                for b in placed_label_boxes
-            )
+            cx0 = math.floor(box[0] / _LABEL_CELL)
+            cx1 = math.floor(box[2] / _LABEL_CELL)
+            cy0 = math.floor(box[1] / _LABEL_CELL)
+            cy1 = math.floor(box[3] / _LABEL_CELL)
+            overlaps = False
+            for gx in range(cx0, cx1 + 1):
+                for gy in range(cy0, cy1 + 1):
+                    for b in placed_label_grid.get((gx, gy), ()):
+                        if not (box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3]):
+                            overlaps = True
+                            break
+                    if overlaps:
+                        break
+                if overlaps:
+                    break
             if not overlaps:
-                placed_label_boxes.append(box)
+                chosen_box = box
                 break
             y -= est_h + 1.5
         else:
-            placed_label_boxes.append((x, y - est_h, x + est_w, y))
+            chosen_box = (x, y - est_h, x + est_w, y)
+
+        for gx in range(math.floor(chosen_box[0] / _LABEL_CELL), math.floor(chosen_box[2] / _LABEL_CELL) + 1):
+            for gy in range(math.floor(chosen_box[1] / _LABEL_CELL), math.floor(chosen_box[3] / _LABEL_CELL) + 1):
+                placed_label_grid.setdefault((gx, gy), []).append(chosen_box)
+
+        if len(lines) == 1:
+            msp.add_text(
+                lines[0],
+                height=char_height,
+                dxfattribs={
+                    "layer": layer_name,
+                    "insert": (round(x, 3), round(y - char_height, 3)),
+                },
+            )
+            return
 
         mtext_str = "\\P".join(lines)
         mtext = msp.add_mtext(
@@ -1257,7 +1347,7 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                 "width": max_width,
             },
         )
-        mtext.set_location((x, y))
+        mtext.set_location((round(x, 3), round(y, 3)))
 
     # Standard road, river & label layers
     road_layers = {
@@ -1298,8 +1388,12 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
             utm_ys.append(uy)
 
         if hw.startswith("waterway:"):
+            simple_ww = [
+                (round(px, 3), round(py, 3))
+                for px, py in ShapelyLineString(utm_pts).simplify(0.35).coords
+            ]
             msp.add_lwpolyline(
-                utm_pts,
+                simple_ww,
                 dxfattribs={"layer": "SUNGAI", "const_width": max(road_thickness, 0.35)},
             )
             if include_road_labels and road.get("name") and not road["name"].startswith("Sungai ("):
@@ -1321,7 +1415,7 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                 try:
                     buf = ShapelyLineString(dedup_pts).buffer(
                         half_width,
-                        quad_segs=4,
+                        quad_segs=2,
                         cap_style="round",
                         join_style="round",
                     )
@@ -1335,7 +1429,10 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                     msp.add_lwpolyline(left_pts, dxfattribs=road_attribs)
                     msp.add_lwpolyline(right_pts, dxfattribs=road_attribs)
         else:
-            simple_pts = list(ShapelyLineString(utm_pts).simplify(0.2).coords)
+            simple_pts = [
+                (round(px, 3), round(py, 3))
+                for px, py in ShapelyLineString(utm_pts).simplify(0.35).coords
+            ]
             msp.add_lwpolyline(simple_pts, dxfattribs=road_attribs)
 
         if include_road_labels and road.get("name") and not road["name"].startswith("Jalan ("):
@@ -1352,15 +1449,15 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                     angle -= 180.0
                 elif angle <= -90.0:
                     angle += 180.0
-                mt = msp.add_mtext(
+                msp.add_text(
                     road["name"],
+                    height=2.0,
                     dxfattribs={
                         "layer": "NAMA_JALAN",
-                        "char_height": 2.0,
-                        "width": 60.0,
+                        "rotation": round(angle, 2),
+                        "insert": (round(mx, 3), round(my, 3)),
                     },
                 )
-                mt.set_location((mx, my), rotation=angle, attachment_point=5)
 
     if road_style == "double-line" and road_buffers:
         try:
@@ -1369,9 +1466,9 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                     unary_union(road_buffers[i : i + 250])
                     for i in range(0, len(road_buffers), 250)
                 ]
-                merged = unary_union(chunk_unions).simplify(0.25, preserve_topology=True)
+                merged = unary_union(chunk_unions).simplify(0.45, preserve_topology=True)
             else:
-                merged = unary_union(road_buffers).simplify(0.25, preserve_topology=True)
+                merged = unary_union(road_buffers).simplify(0.45, preserve_topology=True)
         except Exception:
             merged = None
         polys: List[Polygon] = []
@@ -1392,11 +1489,11 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
             merged_attribs["const_width"] = road_thickness
 
         for poly in polys:
-            ext_pts = list(poly.exterior.coords)
+            ext_pts = [(round(px, 3), round(py, 3)) for px, py in poly.exterior.coords]
             if len(ext_pts) >= 3:
                 msp.add_lwpolyline(ext_pts, close=True, dxfattribs=merged_attribs)
             for interior in poly.interiors:
-                int_pts = list(interior.coords)
+                int_pts = [(round(px, 3), round(py, 3)) for px, py in interior.coords]
                 if len(int_pts) >= 3:
                     msp.add_lwpolyline(int_pts, close=True, dxfattribs=merged_attribs)
 

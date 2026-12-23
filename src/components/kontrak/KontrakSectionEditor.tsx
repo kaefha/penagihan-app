@@ -552,7 +552,7 @@ export function KontrakSectionEditor({
                               next[rIdx] = { ...row, designator: e.target.value };
                               onChange({ ...section, designatorRows: next });
                             }}
-                            className="h-7 text-xs"
+                            className="h-8 text-xs"
                           />
                         </td>
                         <td className="px-2 py-1">
@@ -563,7 +563,7 @@ export function KontrakSectionEditor({
                               next[rIdx] = { ...row, satuan: e.target.value };
                               onChange({ ...section, designatorRows: next });
                             }}
-                            className="h-7 text-xs"
+                            className="h-8 text-xs"
                           />
                         </td>
                         {pricingMode === "adjustment" && (
@@ -582,7 +582,7 @@ export function KontrakSectionEditor({
                                 };
                                 onChange({ ...section, designatorRows: next });
                               }}
-                              className="h-7 text-xs"
+                              className="h-8 text-xs"
                             />
                           </td>
                         )}
@@ -598,7 +598,7 @@ export function KontrakSectionEditor({
                               };
                               onChange({ ...section, designatorRows: next });
                             }}
-                            className="h-7 text-xs"
+                            className="h-8 text-xs"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">

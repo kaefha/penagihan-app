@@ -18,6 +18,7 @@ export interface LopGeneratedDoc {
 
 export interface MasterLop {
   id: string;
+  workspaceId?: string;
   name: string;
   area: string;
   region: string;
@@ -63,6 +64,7 @@ export interface MasterAlatKerja {
 
 export interface MasterMandor {
   id: string;
+  workspaceId?: string;
   name: string;
   noKtp: string;
   noTelp: string;
@@ -71,6 +73,7 @@ export interface MasterMandor {
 
 export interface MasterMandorPrice {
   id: string;
+  workspaceId?: string;
   mandorId: string;
   designatorId: string;
   hargaSatuan: number;
@@ -97,6 +100,7 @@ export interface MasterPelaksana {
 
 export interface MasterKontrak {
   id: string;
+  workspaceId?: string;
   noKhs: string;
   judul: string;
   tanggal: string;
@@ -104,6 +108,7 @@ export interface MasterKontrak {
 
 export interface MasterSuratPesanan {
   id: string;
+  workspaceId?: string;
   noSp: string;
   pekerjaan: string;
   kontrakId: string;
@@ -112,6 +117,7 @@ export interface MasterSuratPesanan {
 
 export interface MasterPersonel {
   id: string;
+  workspaceId?: string;
   nama: string;
   nik: string;
   jabatan: string;
@@ -119,6 +125,7 @@ export interface MasterPersonel {
 
 export interface MasterPenandatangan {
   id: string;
+  workspaceId?: string;
   slot: string;
   tokenKey: string;
   dipakaiDi: string[];
@@ -133,6 +140,7 @@ export interface MasterSettings {
 
 export interface ProgressEntry {
   id: string;
+  workspaceId?: string;
   tanggal: string;
   lopId: string;
   designatorId: string;
@@ -146,6 +154,7 @@ export interface ProgressEntry {
 
 export interface KasbonEntry {
   id: string;
+  workspaceId?: string;
   tanggal: string;
   lopId: string;
   rincian: string;
@@ -155,6 +164,7 @@ export interface KasbonEntry {
 
 export interface HdpeUsageEntry {
   id: string;
+  workspaceId?: string;
   lopId: string;
   mandorId: string;
   hdpeDesainMeter: number;
@@ -177,6 +187,7 @@ export interface StripmapStation {
 
 export interface StripmapDocumentRecord {
   id: string;
+  workspaceId?: string;
   title: string;
   noRuasJalan: string;
   namaRuasJalan: string;
@@ -418,6 +429,7 @@ export interface KontrakSignerItem {
 
 export interface KontrakDocumentRecord {
   id: string;
+  workspaceId?: string;
   docType: KontrakDocType;
   title: string;
   mandorId?: string;

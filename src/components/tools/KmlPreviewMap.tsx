@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { cn } from "@/lib/utils";
 import type { KmlFeature, OsmRoad } from "@/types/cad";
 
 export type MapStyleMode =
@@ -110,6 +111,54 @@ function buildFeaturePopupHtml(feat: KmlFeature): string {
   return `<div style="font-size:0.875rem;max-width:260px">${lines.join("<br/>")}</div>`;
 }
 
+function ensureLeafletCanvasSafety() {
+  const proto = L.Canvas.prototype as unknown as {
+    __ctxGuarded?: boolean;
+    _clear?: () => void;
+    _draw?: () => void;
+    _update?: () => void;
+    _updatePaths?: () => void;
+    _redraw?: () => void;
+  };
+  if (proto.__ctxGuarded) return;
+  proto.__ctxGuarded = true;
+
+  const origClear = proto._clear;
+  const origDraw = proto._draw;
+  const origUpdate = proto._update;
+  const origUpdatePaths = proto._updatePaths;
+  const origRedraw = proto._redraw;
+
+  type CanvasLike = {
+    _ctx?: CanvasRenderingContext2D | null;
+    _container?: HTMLCanvasElement | null;
+    _map?: L.Map | null;
+    _redrawRequest?: number | null;
+  };
+
+  proto._clear = function (this: CanvasLike) {
+    if (!this._ctx || !this._container || !this._map) return;
+    return origClear?.apply(this);
+  };
+  proto._draw = function (this: CanvasLike) {
+    if (!this._ctx || !this._container || !this._map) return;
+    return origDraw?.apply(this);
+  };
+  proto._update = function (this: CanvasLike) {
+    if (!this._ctx || !this._container || !this._map) return;
+    return origUpdate?.apply(this);
+  };
+  proto._updatePaths = function (this: CanvasLike) {
+    if (!this._ctx || !this._container || !this._map) return;
+    return origUpdatePaths?.apply(this);
+  };
+  proto._redraw = function (this: CanvasLike) {
+    this._redrawRequest = null;
+    if (!this._ctx || !this._container || !this._map) return;
+    return origRedraw?.apply(this);
+  };
+}
+
 interface KmlPreviewMapProps {
   features: KmlFeature[];
   roads: OsmRoad[];
@@ -134,6 +183,8 @@ interface KmlPreviewMapProps {
   includePointNames?: boolean;
   includePointCoords?: boolean;
   showMapLabels?: boolean;
+  visible?: boolean;
+  className?: string;
 }
 
 export default function KmlPreviewMap({
@@ -160,6 +211,8 @@ export default function KmlPreviewMap({
   includePointNames = true,
   includePointCoords = true,
   showMapLabels = false,
+  visible = true,
+  className,
 }: KmlPreviewMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -186,6 +239,8 @@ export default function KmlPreviewMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    ensureLeafletCanvasSafety();
+
     const map = L.map(containerRef.current, {
       center: [-2.5, 118.0],
       zoom: 5,
@@ -194,6 +249,7 @@ export default function KmlPreviewMap({
     const overlay = L.layerGroup().addTo(map);
 
     const emitViewport = () => {
+      if (!containerRef.current || containerRef.current.clientWidth === 0) return;
       const b = map.getBounds();
       onViewportRef.current?.([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]);
     };
@@ -204,6 +260,14 @@ export default function KmlPreviewMap({
 
     return () => {
       map.off("moveend zoomend", emitViewport);
+      map.stop();
+      overlay.clearLayers();
+      if (tileRef.current) {
+        map.removeLayer(tileRef.current);
+      }
+      if (boxLayerRef.current) {
+        map.removeLayer(boxLayerRef.current);
+      }
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
@@ -466,16 +530,17 @@ export default function KmlPreviewMap({
       }
     }
 
-    if (bounds) {
+    if (bounds && visible && containerRef.current && containerRef.current.clientWidth > 0) {
       const key = bounds.join(",");
       if (key !== lastBoundsKeyRef.current) {
         lastBoundsKeyRef.current = key;
+        map.stop();
         map.fitBounds(
           [
             [bounds[0], bounds[1]],
             [bounds[2], bounds[3]],
           ],
-          { padding: [24, 24] }
+          { padding: [24, 24], animate: false }
         );
       }
     }
@@ -483,6 +548,7 @@ export default function KmlPreviewMap({
     features,
     roads,
     bounds,
+    visible,
     roadStyle,
     roadWidth,
     layerSymbols,
@@ -499,19 +565,62 @@ export default function KmlPreviewMap({
   ]);
 
   useEffect(() => {
+    if (!visible) return;
     const map = mapRef.current;
-    if (!map || !focusedFeature || focusedFeature.coordinates.length === 0) return;
+    const el = containerRef.current;
+    if (!map || !el) return;
 
+    const rafId = window.requestAnimationFrame(() => {
+      if (!mapRef.current || !containerRef.current) return;
+      if (containerRef.current.clientWidth === 0 || containerRef.current.clientHeight === 0) return;
+      mapRef.current.invalidateSize({ animate: false });
+      if (bounds) {
+        const key = bounds.join(",");
+        if (key !== lastBoundsKeyRef.current) {
+          lastBoundsKeyRef.current = key;
+          mapRef.current.fitBounds(
+            [
+              [bounds[0], bounds[1]],
+              [bounds[2], bounds[3]],
+            ],
+            { padding: [24, 24], animate: false }
+          );
+        }
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [visible, bounds]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (
+      !map ||
+      !visible ||
+      !containerRef.current ||
+      containerRef.current.clientWidth === 0 ||
+      !focusedFeature ||
+      focusedFeature.coordinates.length === 0
+    ) {
+      return;
+    }
+
+    map.stop();
     if (focusedFeature.type === "Point") {
       const [lat, lon] = focusedFeature.coordinates[0];
-      map.setView([lat, lon], Math.max(map.getZoom(), 18), { animate: true });
+      map.setView([lat, lon], Math.max(map.getZoom(), 18), { animate: false });
     } else {
       map.fitBounds(L.latLngBounds(focusedFeature.coordinates), {
         padding: [40, 40],
         maxZoom: 18,
+        animate: false,
       });
     }
-  }, [focusedFeature]);
+  }, [focusedFeature, visible]);
 
-  return <div ref={containerRef} className="h-[520px] w-full rounded-md border z-0" />;
+  return (
+    <div
+      ref={containerRef}
+      className={cn("h-[520px] w-full rounded-md border z-0", className)}
+    />
+  );
 }

@@ -207,7 +207,7 @@ export function TablePagination({
               }
             }}
           >
-            <SelectTrigger size="sm" className="h-7 w-16 text-xs" aria-label="Baris per halaman">
+            <SelectTrigger size="sm" className="h-8 w-16 text-xs" aria-label="Baris per halaman">
               <SelectValue>{pageSize}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -225,10 +225,9 @@ export function TablePagination({
         <Button
           type="button"
           variant="outline"
-          size="icon"
+          size="icon-sm"
           disabled={page <= 1}
           onClick={() => onPageChange(1)}
-          className="h-7 w-7"
           aria-label="Halaman pertama"
           title="Halaman pertama"
         >
@@ -237,10 +236,9 @@ export function TablePagination({
         <Button
           type="button"
           variant="outline"
-          size="icon"
+          size="icon-sm"
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
-          className="h-7 w-7"
           aria-label="Halaman sebelumnya"
           title="Sebelumnya"
         >
@@ -259,7 +257,7 @@ export function TablePagination({
               variant={item === page ? "default" : "outline"}
               size="sm"
               onClick={() => onPageChange(item)}
-              className="h-7 min-w-7 px-2 text-xs tabular-nums"
+              className="min-w-8 px-2 text-xs tabular-nums"
             >
               {item}
             </Button>
@@ -269,10 +267,9 @@ export function TablePagination({
         <Button
           type="button"
           variant="outline"
-          size="icon"
+          size="icon-sm"
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
-          className="h-7 w-7"
           aria-label="Halaman berikutnya"
           title="Berikutnya"
         >
@@ -281,10 +278,9 @@ export function TablePagination({
         <Button
           type="button"
           variant="outline"
-          size="icon"
+          size="icon-sm"
           disabled={page >= totalPages}
           onClick={() => onPageChange(totalPages)}
-          className="h-7 w-7"
           aria-label="Halaman terakhir"
           title="Halaman terakhir"
         >

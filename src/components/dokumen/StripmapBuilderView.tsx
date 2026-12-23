@@ -874,7 +874,7 @@ export function StripmapBuilderView() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7 flex-1 text-xs"
+                            className="flex-1 text-xs"
                             disabled={isUploading}
                             onClick={() =>
                               stationInputsRef.current[st.id]?.click()

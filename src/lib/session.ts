@@ -1,8 +1,18 @@
 export const SESSION_COOKIE_NAME = "penagihan_session";
 
 export interface SessionPayload {
+  userId?: string;
   username: string;
+  name?: string;
+  role?: string;
   exp: number;
+}
+
+export interface SessionUserInput {
+  userId?: string;
+  username: string;
+  name?: string;
+  role?: string;
 }
 
 const DEFAULT_SECRET = "penagihan-app-local-dev-secret-change-in-production";
@@ -40,9 +50,18 @@ async function getHmacKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-export async function createSessionToken(username: string, ttlSeconds: number): Promise<string> {
+export async function createSessionToken(
+  userOrUsername: string | SessionUserInput,
+  ttlSeconds: number
+): Promise<string> {
+  const userObj: SessionUserInput =
+    typeof userOrUsername === "string" ? { username: userOrUsername } : userOrUsername;
+
   const payload: SessionPayload = {
-    username,
+    userId: userObj.userId,
+    username: userObj.username,
+    name: userObj.name,
+    role: userObj.role,
     exp: Date.now() + ttlSeconds * 1000,
   };
   const encoder = new TextEncoder();

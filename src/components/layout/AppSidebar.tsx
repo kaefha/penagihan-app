@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ChevronRight, LogOut } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { isNavHrefActive, NAV_GROUPS, type NavItem } from "@/config/navigation";
+import { WorkspaceSwitcher } from "@/components/workspace/WorkspaceSwitcher";
 import {
   Collapsible,
   CollapsibleContent,
@@ -13,7 +14,6 @@ import {
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -71,19 +71,6 @@ function CollapsibleNavItem({ item, pathname }: { item: NavItem; pathname: strin
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const router = useRouter();
-  const [loggingOut, setLoggingOut] = useState(false);
-
-  async function handleLogout() {
-    setLoggingOut(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/login");
-      router.refresh();
-    } finally {
-      setLoggingOut(false);
-    }
-  }
 
   return (
     <Sidebar collapsible="offcanvas">
@@ -107,6 +94,10 @@ export function AppSidebar() {
           </div>
         </Link>
       </SidebarHeader>
+
+      <div className="border-b px-3 py-2.5 group-data-[collapsible=icon]:hidden">
+        <WorkspaceSwitcher />
+      </div>
 
       <SidebarContent>
         {NAV_GROUPS.map((group) => (
@@ -139,22 +130,6 @@ export function AppSidebar() {
           </SidebarGroup>
         ))}
       </SidebarContent>
-
-      <SidebarFooter className="px-3 py-2.5">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              onClick={handleLogout}
-              disabled={loggingOut}
-              tooltip="Logout"
-              className="text-destructive hover:text-destructive"
-            >
-              <LogOut />
-              <span>{loggingOut ? "Keluar..." : "Logout (admin)"}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
     </Sidebar>
   );
 }

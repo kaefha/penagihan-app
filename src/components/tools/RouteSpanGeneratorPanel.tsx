@@ -10,7 +10,6 @@ import {
   FolderTree,
   Layers,
   Loader2,
-  Map as MapIcon,
   MapPin,
   PanelRightClose,
   PanelRightOpen,
@@ -51,13 +50,6 @@ import {
 import type { KmlFeature, KmlParseResult } from "@/types/cad";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Collapsible,
@@ -132,8 +124,8 @@ export function RouteSpanGeneratorPanel({
   const [spans, setSpans] = useState<SpanRuleConfig[]>([]);
   const [hasCustomSpans, setHasCustomSpans] = useState(false);
 
-  // Right sidebar & collapsible sections (consistent with KML -> DWG workbench)
-  const [showRightSidebar, setShowRightSidebar] = useState(true);
+  // Floating right drawer & collapsible sections
+  const [showRightDrawer, setShowRightDrawer] = useState(true);
   const [leftView, setLeftView] = useState<"map" | "table">("map");
   const [sidebarOpen, setSidebarOpen] = useState({
     span: true,
@@ -586,7 +578,7 @@ export function RouteSpanGeneratorPanel({
 
   const visibleFeatures = useMemo(() => {
     if (kmlBundle.features.length === 0 && activeRoute) {
-      return [activeRoute.feature];
+      return [{ ...activeRoute.feature, color: "#facc15" }];
     }
     return kmlBundle.features.filter((f) => selectedFeatureIds[f.id] !== false);
   }, [kmlBundle.features, selectedFeatureIds, activeRoute]);
@@ -794,53 +786,51 @@ export function RouteSpanGeneratorPanel({
   }, [focusedFeature, kmlBundle.features]);
 
   return (
-    <div className="space-y-4">
-      {/* Step 1: Bar Ringkas Sumber Jalur / Rute */}
-      <Card>
-        <CardHeader className="pb-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Route className="h-4 w-4 text-primary" />
-                1. Sumber Jalur Rute (.KML / .KMZ atau Koordinat)
-              </CardTitle>
-              {activeRoute && (
-                <Badge variant="secondary" className="text-xs">
-                  Panjang: {totalRouteM.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m ({activeRoute.coords.length} simpul)
-                </Badge>
-              )}
+    <div className="grid gap-4 lg:h-[calc(100vh-140px)] lg:grid-cols-12">
+      {showRightDrawer && (
+        <div className="min-h-0 space-y-4 lg:col-span-6 lg:h-full lg:overflow-y-auto lg:pr-2">
+          {/* Step 1: Bar Ringkas Sumber Jalur / Rute */}
+          <div className="space-y-2.5 border-b pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+                  <Route className="h-4 w-4 text-primary" />
+                  Sumber Jalur Rute
+                </span>
+                {activeRoute && (
+                  <Badge variant="secondary" className="text-[11px]">
+                    {totalRouteM.toLocaleString("id-ID", { maximumFractionDigits: 1 })} m ({activeRoute.coords.length} simpul)
+                  </Badge>
+                )}
+              </div>
+              <div className="inline-flex rounded-full border bg-muted/40 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSourceMode("kml")}
+                  className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                    sourceMode === "kml"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  File KML / KMZ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourceMode("manual")}
+                  className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                    sourceMode === "manual"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Koordinat Manual
+                </button>
+              </div>
             </div>
-            <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setSourceMode("kml")}
-                className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  sourceMode === "kml"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Dari File KML / KMZ
-              </button>
-              <button
-                type="button"
-                onClick={() => setSourceMode("manual")}
-                className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  sourceMode === "manual"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Input Koordinat Manual
-              </button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {sourceMode === "kml" ? (
-            <div className="grid gap-3 md:grid-cols-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Upload File KML / KMZ</Label>
+
+            {sourceMode === "kml" ? (
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 <div className="flex items-center gap-2">
                   <Input
                     type="file"
@@ -851,14 +841,8 @@ export function RouteSpanGeneratorPanel({
                     }
                     className="h-9 text-xs"
                   />
-                  {parsingKml && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+                  {parsingKml && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />}
                 </div>
-              </div>
-
-              <div className="space-y-1 md:col-span-2">
-                <Label className="text-xs">
-                  Pilih Jalur Rute ({routeCandidates.length} jalur tersedia)
-                </Label>
                 {routeCandidates.length > 0 ? (
                   <Select
                     value={activeRoute?.id ?? "__first__"}
@@ -879,93 +863,67 @@ export function RouteSpanGeneratorPanel({
                     </SelectContent>
                   </Select>
                 ) : (
-                  <div className="flex h-9 items-center rounded-md border border-dashed px-3 text-xs text-muted-foreground">
-                    Upload file .kml / .kmz di kiri atau beralih ke &quot;Input Koordinat Manual&quot;.
+                  <div className="flex h-9 items-center rounded-lg border border-dashed px-3 text-xs text-muted-foreground">
+                    Upload .kml/.kmz atau pilih Koordinat Manual
                   </div>
                 )}
               </div>
-            </div>
-          ) : (
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1">
-                <Label className="text-xs">Lat Awal</Label>
-                <Input
-                  value={manualStartLat}
-                  onChange={(e) => setManualStartLat(e.target.value)}
-                  className="h-8 font-mono text-xs"
-                />
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-1">
+                  <Label className="text-xs">Lat Awal</Label>
+                  <Input
+                    value={manualStartLat}
+                    onChange={(e) => setManualStartLat(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Lon Awal</Label>
+                  <Input
+                    value={manualStartLon}
+                    onChange={(e) => setManualStartLon(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Lat Akhir</Label>
+                  <Input
+                    value={manualEndLat}
+                    onChange={(e) => setManualEndLat(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Lon Akhir</Label>
+                  <Input
+                    value={manualEndLon}
+                    onChange={(e) => setManualEndLon(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Lon Awal</Label>
-                <Input
-                  value={manualStartLon}
-                  onChange={(e) => setManualStartLon(e.target.value)}
-                  className="h-8 font-mono text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Lat Akhir</Label>
-                <Input
-                  value={manualEndLat}
-                  onChange={(e) => setManualEndLat(e.target.value)}
-                  className="h-8 font-mono text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Lon Akhir</Label>
-                <Input
-                  value={manualEndLon}
-                  onChange={(e) => setManualEndLon(e.target.value)}
-                  className="h-8 font-mono text-xs"
-                />
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            )}
 
-      {/* Main Workbench: Kiri (Peta / Tabel Titik) + Sidebar Kanan (Pengaturan Span, Layer & Export) */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* Area Kiri */}
-        <Card className={showRightSidebar ? "lg:col-span-2" : "lg:col-span-3"}>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                {leftView === "map" ? (
-                  <MapIcon className="h-4 w-4 text-primary" />
-                ) : (
-                  <Table2 className="h-4 w-4 text-primary" />
-                )}
-                {leftView === "map"
-                  ? "Preview Peta Titik & Layer Span"
-                  : `Daftar & Edit Titik (${filteredPoints.length}/${generatedPoints.length})`}
-              </CardTitle>
-              <CardDescription>
-                {generatedPoints.length > 0
-                  ? `Menampilkan ${generatedPoints.length} titik dalam ${distinctSpanLayers.length} layer Span.`
-                  : "Atur Span & jarak titik pada panel kanan lalu klik Generate."}
-              </CardDescription>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Switch Peta / Tabel Titik tanpa scroll */}
-              <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
+            {/* Mode Tab di Panel Kiri */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+              <div className="inline-flex rounded-full border bg-muted/40 p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setLeftView("map")}
-                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition-colors ${
                     leftView === "map"
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <MapIcon className="h-3.5 w-3.5" />
-                  Peta
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Atur Span &amp; Export
                 </button>
                 <button
                   type="button"
                   onClick={() => setLeftView("table")}
-                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition-colors ${
                     leftView === "table"
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -975,182 +933,117 @@ export function RouteSpanGeneratorPanel({
                   Tabel Titik ({generatedPoints.length})
                 </button>
               </div>
-
-              {leftView === "map" && (
-                <>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={showMapLabels ? "default" : "outline"}
-                    onClick={() => setShowMapLabels((p) => !p)}
-                  >
-                    <Tag className="mr-1.5 h-3.5 w-3.5" />
-                    {showMapLabels ? "Label: ON" : "Label: OFF"}
-                  </Button>
-                  <Select
-                    value={mapMode}
-                    onValueChange={(v) => setMapMode(v as MapStyleMode)}
-                  >
-                    <SelectTrigger className="h-8 w-[155px] text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="google-hybrid">Google Hybrid</SelectItem>
-                      <SelectItem value="google-satellite">Google Satellite</SelectItem>
-                      <SelectItem value="google-streets">Google Streets</SelectItem>
-                      <SelectItem value="osm">OpenStreetMap</SelectItem>
-                      <SelectItem value="carto-dark">Dark Mode</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </>
-              )}
-
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setShowRightSidebar((p) => !p)}
-                title={
-                  showRightSidebar
-                    ? "Sembunyikan sidebar kanan agar area kerja lebih lebar"
-                    : "Tampilkan sidebar pengaturan Span & Export"
-                }
-              >
-                {showRightSidebar ? (
-                  <>
-                    <PanelRightClose className="mr-1.5 h-3.5 w-3.5" />
-                    Perlebar Peta
-                  </>
-                ) : (
-                  <>
-                    <PanelRightOpen className="mr-1.5 h-3.5 w-3.5" />
-                    Panel Span &amp; Export
-                  </>
-                )}
-              </Button>
+              <span className="text-[11px] text-muted-foreground">
+                {effectiveSpans.length} Span · {distinctSpanLayers.length} Layer
+              </span>
             </div>
-          </CardHeader>
+          </div>
 
-          <CardContent className="space-y-3">
-            {leftView === "map" ? (
-              <>
-                <KmlPreviewMap
-                  features={visibleFeatures}
-                  roads={[]}
-                  bounds={mapBounds}
-                  mapMode={mapMode}
-                  focusedFeature={syncedFocusedFeature}
-                  onSelectFeature={setFocusedFeature}
-                  showMapLabels={showMapLabels}
-                  includePointNames
-                  includePointCoords={false}
-                  symbolScale={1}
-                  labelTextSize={1.2}
-                />
-
-                {syncedFocusedFeature && (
-                  <div className="rounded-md border bg-muted/30 p-3 text-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-medium">{syncedFocusedFeature.name}</div>
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="outline">{syncedFocusedFeature.type}</Badge>
-                        <Badge variant="secondary">{syncedFocusedFeature.layer}</Badge>
-                      </div>
+          {syncedFocusedFeature && (
+            <div className="rounded-xl bg-muted/30 p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-medium">{syncedFocusedFeature.name}</div>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="outline">{syncedFocusedFeature.type}</Badge>
+                      <Badge variant="secondary">{syncedFocusedFeature.layer}</Badge>
                     </div>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      {syncedFocusedFeature.type === "Point" &&
-                        syncedFocusedFeature.coordinates[0] && (
-                          <span>
-                            Koordinat:{" "}
-                            {syncedFocusedFeature.coordinates[0][0].toFixed(6)},{" "}
-                            {syncedFocusedFeature.coordinates[0][1].toFixed(6)}
-                            {activeFocusedPoint
-                              ? ` • Station: ${activeFocusedPoint.stationM.toFixed(1)} m (dlm Span: ${activeFocusedPoint.distanceInSpanM.toFixed(1)} m)`
-                              : ""}
-                          </span>
-                        )}
-                    </div>
-
-                    {activeFocusedPoint && (
-                      <div className="mt-2.5 grid gap-2 border-t pt-2.5 sm:grid-cols-12 sm:items-end">
-                        <div className="space-y-1 sm:col-span-4">
-                          <Label className="text-[11px] text-muted-foreground">
-                            Nama Titik
-                          </Label>
-                          <Input
-                            value={activeFocusedPoint.name}
-                            onChange={(e) =>
-                              updatePoint(activeFocusedPoint.id, {
-                                name: e.target.value,
-                              })
-                            }
-                            className="h-7 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1 sm:col-span-4">
-                          <Label className="text-[11px] text-muted-foreground">
-                            Simbol Google Earth
-                          </Label>
-                          <GoogleEarthSymbolPicker
-                            compact
-                            value={activeFocusedPoint.geSymbolId}
-                            onChange={(symId) =>
-                              updatePoint(activeFocusedPoint.id, {
-                                geSymbolId: symId,
-                              })
-                            }
-                          />
-                        </div>
-                        <div className="space-y-1 sm:col-span-3">
-                          <Label className="text-[11px] text-muted-foreground">
-                            Simbol CAD
-                          </Label>
-                          <CadSymbolPickerButton
-                            compact
-                            value={activeFocusedPoint.cadSymbol}
-                            colorHex={
-                              ACI_TO_HEX[activeFocusedPoint.aciColor] ??
-                              activeFocusedPoint.colorHex
-                            }
-                            onChange={(cadSym) =>
-                              updatePoint(activeFocusedPoint.id, {
-                                cadSymbol: cadSym,
-                              })
-                            }
-                          />
-                        </div>
-                        <div className="flex justify-end sm:col-span-1">
-                          <Button
-                            type="button"
-                            size="icon-xs"
-                            variant="ghost"
-                            className="text-destructive"
-                            title="Hapus titik ini"
-                            onClick={() => {
-                              const delId = activeFocusedPoint.id;
-                              setGeneratedPoints((prev) =>
-                                prev.filter((p) => p.id !== delId)
-                              );
-                              setFocusedFeature(null);
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </div>
-                    )}
                   </div>
-                )}
-              </>
-            ) : generatedPoints.length === 0 ? (
-              <div className="flex h-[480px] flex-col items-center justify-center gap-2 rounded-md border border-dashed bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-                <MapPin className="h-7 w-7 opacity-40" />
-                <p>Belum ada titik yang di-generate.</p>
-                <p className="text-xs">
-                  Atur jumlah span, jarak antar span, dan jarak per titik di sidebar kanan, lalu klik <strong>Generate Titik &amp; Span</strong>.
-                </p>
-              </div>
-            ) : (
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {syncedFocusedFeature.type === "Point" &&
+                      syncedFocusedFeature.coordinates[0] && (
+                        <span>
+                          Koordinat:{" "}
+                          {syncedFocusedFeature.coordinates[0][0].toFixed(6)},{" "}
+                          {syncedFocusedFeature.coordinates[0][1].toFixed(6)}
+                          {activeFocusedPoint
+                            ? ` • Station: ${activeFocusedPoint.stationM.toFixed(1)} m (dlm Span: ${activeFocusedPoint.distanceInSpanM.toFixed(1)} m)`
+                            : ""}
+                        </span>
+                      )}
+                  </div>
+
+                  {activeFocusedPoint && (
+                    <div className="mt-2.5 grid gap-2 border-t pt-2.5 sm:grid-cols-12 sm:items-end">
+                      <div className="space-y-1 sm:col-span-4">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Nama Titik
+                        </Label>
+                        <Input
+                          value={activeFocusedPoint.name}
+                          onChange={(e) =>
+                            updatePoint(activeFocusedPoint.id, {
+                              name: e.target.value,
+                            })
+                          }
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1 sm:col-span-4">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Simbol Google Earth
+                        </Label>
+                        <GoogleEarthSymbolPicker
+                          compact
+                          value={activeFocusedPoint.geSymbolId}
+                          onChange={(symId) =>
+                            updatePoint(activeFocusedPoint.id, {
+                              geSymbolId: symId,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1 sm:col-span-3">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Simbol CAD
+                        </Label>
+                        <CadSymbolPickerButton
+                          compact
+                          value={activeFocusedPoint.cadSymbol}
+                          colorHex={
+                            ACI_TO_HEX[activeFocusedPoint.aciColor] ??
+                            activeFocusedPoint.colorHex
+                          }
+                          onChange={(cadSym) =>
+                            updatePoint(activeFocusedPoint.id, {
+                              cadSymbol: cadSym,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="flex justify-end sm:col-span-1">
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          className="text-destructive"
+                          title="Hapus titik ini"
+                          onClick={() => {
+                            const delId = activeFocusedPoint.id;
+                            setGeneratedPoints((prev) =>
+                              prev.filter((p) => p.id !== delId)
+                            );
+                            setFocusedFeature(null);
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            {leftView === "table" ? (
+              <div>
+                {generatedPoints.length === 0 ? (
+                  <div className="flex h-60 flex-col items-center justify-center gap-2 rounded-lg border border-dashed bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+                    <MapPin className="h-7 w-7 opacity-40" />
+                    <p>Belum ada titik yang di-generate.</p>
+                    <p className="text-xs">
+                      Beralih ke tab <strong>Atur Span &amp; Export</strong> lalu klik{" "}
+                      <strong>Generate Titik &amp; Span</strong>.
+                    </p>
+                  </div>
+                ) : (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1193,7 +1086,7 @@ export function RouteSpanGeneratorPanel({
                     </div>
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="secondary"
                       onClick={handleApplyBulkSymbol}
                     >
@@ -1202,8 +1095,7 @@ export function RouteSpanGeneratorPanel({
                   </div>
                 </div>
 
-                <div className="max-h-[470px] overflow-auto rounded-md border">
-                  <Table>
+                <Table containerClassName="max-h-[470px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-10 text-xs">No</TableHead>
@@ -1240,7 +1132,7 @@ export function RouteSpanGeneratorPanel({
                               onChange={(e) =>
                                 updatePoint(pt.id, { name: e.target.value })
                               }
-                              className="h-7 text-xs"
+                              className="h-8 text-xs"
                             />
                           </TableCell>
                           <TableCell className="text-right font-mono text-xs tabular-nums">
@@ -1272,7 +1164,7 @@ export function RouteSpanGeneratorPanel({
                             <div className="inline-flex items-center gap-0.5">
                               <Button
                                 type="button"
-                                size="icon-xs"
+                                size="icon-sm"
                                 variant="ghost"
                                 title="Lihat & zoom di peta"
                                 onClick={() => {
@@ -1287,7 +1179,7 @@ export function RouteSpanGeneratorPanel({
                               </Button>
                               <Button
                                 type="button"
-                                size="icon-xs"
+                                size="icon-sm"
                                 variant="ghost"
                                 className="text-destructive"
                                 title="Hapus titik"
@@ -1305,38 +1197,21 @@ export function RouteSpanGeneratorPanel({
                       ))}
                     </TableBody>
                   </Table>
+              </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between border-b pb-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <SlidersHorizontal className="h-4 w-4 text-primary" />
+                    <span>Pengaturan Span, Titik &amp; Export</span>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    {effectiveSpans.length} Span · {generatedPoints.length} Titik
+                  </span>
                 </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Sidebar Kanan: Pengaturan Span, Titik, Layer per Span & Export */}
-        {showRightSidebar && (
-          <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-2 pb-3">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <SlidersHorizontal className="h-4 w-4 text-primary" />
-                  2. Atur Span, Titik &amp; Export
-                </CardTitle>
-                <CardDescription>
-                  Semua pengaturan span, simbol, layer &amp; export dalam 1 panel.
-                </CardDescription>
-              </div>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7 shrink-0"
-                onClick={() => setShowRightSidebar(false)}
-                title="Sembunyikan sidebar kanan"
-              >
-                <PanelRightClose className="h-4 w-4" />
-              </Button>
-            </CardHeader>
-
-            <CardContent className="space-y-2.5">
+                <div className="space-y-2.5">
               {/* Block 1: Atur Span & Jarak Antar Span */}
               <Collapsible
                 open={sidebarOpen.span}
@@ -1460,7 +1335,7 @@ export function RouteSpanGeneratorPanel({
                     </div>
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       onClick={() => handleRecalcSpans()}
                     >
@@ -1637,7 +1512,7 @@ export function RouteSpanGeneratorPanel({
                     </span>
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       onClick={handleAddManualSpan}
                     >
@@ -1661,17 +1536,17 @@ export function RouteSpanGeneratorPanel({
                             onChange={(e) =>
                               updateSpanField(idx, { layerName: e.target.value })
                             }
-                            className="h-6 flex-1 text-xs font-medium"
+                            className="h-8 flex-1 text-xs font-medium"
                           />
                           <Button
                             type="button"
-                            size="icon-xs"
+                            size="icon-sm"
                             variant="ghost"
                             disabled={effectiveSpans.length <= 1}
-                            className="h-6 w-6 text-destructive"
+                            className="text-destructive"
                             onClick={() => handleRemoveSpan(idx)}
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
 
@@ -1690,7 +1565,7 @@ export function RouteSpanGeneratorPanel({
                                   lengthM: Number(e.target.value) || 0,
                                 })
                               }
-                              className="h-6 text-[11px] tabular-nums"
+                              className="h-8 text-xs tabular-nums"
                             />
                           </div>
                           <div className="space-y-0.5">
@@ -1707,7 +1582,7 @@ export function RouteSpanGeneratorPanel({
                                   gapAfterM: Number(e.target.value) || 0,
                                 })
                               }
-                              className="h-6 text-[11px] tabular-nums"
+                              className="h-8 text-xs tabular-nums"
                             />
                           </div>
                         </div>
@@ -1910,7 +1785,7 @@ export function RouteSpanGeneratorPanel({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       className="w-full text-xs text-primary"
                       disabled={generatedPoints.length === 0}
                       onClick={handleSendToConverterTab}
@@ -1921,9 +1796,85 @@ export function RouteSpanGeneratorPanel({
                   )}
                 </CollapsibleContent>
               </Collapsible>
-            </CardContent>
-          </Card>
-        )}
+                </div>
+              </div>
+            )}
+        </div>
+      )}
+
+      {/* Right Pane: Peta Interaktif Full-Bleed */}
+      <div
+        className={`relative h-[520px] min-h-0 overflow-hidden rounded-2xl border bg-muted/20 lg:h-full ${
+          showRightDrawer ? "lg:col-span-6" : "lg:col-span-12"
+        }`}
+      >
+        <div className="pointer-events-none absolute top-3 right-3 left-3 z-[450] flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            size="icon"
+            variant="secondary"
+            onClick={() => setShowRightDrawer((p) => !p)}
+            title={
+              showRightDrawer
+                ? "Perlebar peta (sembunyikan panel kiri)"
+                : "Tampilkan panel pengaturan Span & Tabel"
+            }
+            className="pointer-events-auto h-9 w-9 rounded-xl border bg-background/95 shadow-sm backdrop-blur-sm"
+          >
+            {showRightDrawer ? (
+              <PanelRightOpen className="h-4 w-4" />
+            ) : (
+              <PanelRightClose className="h-4 w-4" />
+            )}
+          </Button>
+
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border bg-background/95 p-1 shadow-sm backdrop-blur-sm">
+            <span className="hidden px-2 text-xs font-medium text-muted-foreground sm:inline">
+              {generatedPoints.length} titik · {distinctSpanLayers.length} span
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant={showMapLabels ? "default" : "ghost"}
+              onClick={() => setShowMapLabels((p) => !p)}
+              className="h-7 rounded-lg px-2 text-xs"
+            >
+              <Tag className="mr-1 h-3 w-3" />
+              {showMapLabels ? "Label ON" : "Label OFF"}
+            </Button>
+            <Select
+              value={mapMode}
+              onValueChange={(v) => setMapMode(v as MapStyleMode)}
+            >
+              <SelectTrigger className="h-7 w-[140px] border-0 bg-transparent text-xs shadow-none">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="google-hybrid">Google Hybrid</SelectItem>
+                <SelectItem value="google-satellite">Google Satellite</SelectItem>
+                <SelectItem value="google-streets">Google Streets</SelectItem>
+                <SelectItem value="osm">OpenStreetMap</SelectItem>
+                <SelectItem value="carto-dark">Dark Mode</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <KmlPreviewMap
+          features={visibleFeatures}
+          roads={[]}
+          bounds={mapBounds}
+          mapMode={mapMode}
+          visible
+          focusedFeature={syncedFocusedFeature}
+          onSelectFeature={setFocusedFeature}
+          showMapLabels={showMapLabels}
+          includePointNames
+          includePointCoords={false}
+          symbolScale={1}
+          labelTextSize={1.2}
+          className="h-full min-h-[520px] rounded-none border-0"
+        />
       </div>
     </div>
   );

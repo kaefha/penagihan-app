@@ -1,6 +1,10 @@
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import {
+  WorkspaceContentBoundary,
+  WorkspaceProvider,
+} from "@/components/workspace/WorkspaceProvider";
 
 export default function DashboardLayout({
   children,
@@ -8,12 +12,14 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset className="min-w-0">
-        <AppHeader />
-        <div className="min-w-0 flex-1 p-4 sm:p-5">{children}</div>
-      </SidebarInset>
-    </SidebarProvider>
+    <WorkspaceProvider>
+      <SidebarProvider>
+        <AppSidebar />
+        <SidebarInset className="min-w-0">
+          <AppHeader />
+          <WorkspaceContentBoundary>{children}</WorkspaceContentBoundary>
+        </SidebarInset>
+      </SidebarProvider>
+    </WorkspaceProvider>
   );
 }

@@ -476,8 +476,8 @@ export function CadSymbolPickerButton({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         type="button"
-        className={`flex w-full items-center justify-between gap-1.5 rounded-md border border-input bg-background px-2 text-left text-xs transition-colors hover:bg-accent/50 ${
-          compact ? "h-6" : "h-7"
+        className={`flex w-full items-center justify-between gap-1.5 rounded-lg border border-input bg-background text-left transition-colors hover:bg-accent/50 ${
+          compact ? "h-8 px-2 text-xs" : "h-9 px-2.5 text-xs"
         }`}
         title={current.label}
       >
@@ -563,8 +563,8 @@ export function CadColorPickerButton({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         type="button"
-        className={`flex w-full items-center justify-between gap-1.5 rounded-md border border-input bg-background px-2 text-left text-xs transition-colors hover:bg-accent/50 ${
-          compact ? "h-6" : "h-7"
+        className={`flex w-full items-center justify-between gap-1.5 rounded-lg border border-input bg-background text-left transition-colors hover:bg-accent/50 ${
+          compact ? "h-8 px-2 text-xs" : "h-9 px-2.5 text-xs"
         }`}
         title={current.label}
       >

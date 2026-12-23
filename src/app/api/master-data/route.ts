@@ -8,6 +8,12 @@ import {
   syncDesignatorToSavedLopDetails,
   syncLopMasterToSavedDetail,
 } from "@/lib/lop-detail-db";
+import { createNotification } from "@/lib/notifications-db";
+import {
+  belongsToWorkspace,
+  getActiveWorkspaceContext,
+} from "@/lib/workspace-db";
+import { DEFAULT_WORKSPACE_ID } from "@/types/workspace";
 import type {
   AppDatabase,
   LopDocReadiness,
@@ -200,20 +206,28 @@ function buildLopRecord(
 }
 
 export async function GET() {
+  const ctx = await getActiveWorkspaceContext();
+  const activeWsId = ctx ? ctx.activeWorkspaceId : DEFAULT_WORKSPACE_ID;
   const db = await readDb();
   return NextResponse.json({
-    lops: db.lops,
+    lops: db.lops.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
     districts: db.districts,
     stos: db.stos,
     pelaksanas: db.pelaksanas,
     designators: db.designators,
     alatKerja: db.alatKerja,
-    mandors: db.mandors,
-    mandorPrices: db.mandorPrices,
-    kontraks: db.kontraks,
-    suratPesanans: db.suratPesanans,
-    personels: db.personels,
-    penandatangans: db.penandatangans,
+    mandors: db.mandors.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
+    mandorPrices: db.mandorPrices.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    kontraks: db.kontraks.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
+    suratPesanans: db.suratPesanans.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    personels: db.personels.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
+    penandatangans: db.penandatangans.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
     settings: db.settings,
   });
 }
@@ -439,6 +453,8 @@ function upsertDesignatorsForKontrak(
 
 export async function POST(request: Request) {
   try {
+    const ctx = await getActiveWorkspaceContext();
+    const activeWsId = ctx?.activeWorkspaceId ?? DEFAULT_WORKSPACE_ID;
     const body = (await request.json()) as {
       action?: string;
       entity: MasterEntity;
@@ -586,11 +602,31 @@ export async function POST(request: Request) {
         }
         id = cleanId;
       }
-      const created = buildLopRecord(id, item, undefined, db);
+      const created = {
+        ...buildLopRecord(id, item, undefined, db),
+        workspaceId: activeWsId,
+      };
       if (!created.name) {
         return NextResponse.json({ error: "Nama LOP wajib diisi." }, { status: 400 });
       }
       db.lops.push(created);
+
+      if (ctx?.activeWorkspace) {
+        const recipients = ctx.activeWorkspace.memberIds.filter(
+          (uid) => uid !== ctx.auth.user.id
+        );
+        if (recipients.length > 0) {
+          await createNotification({
+            recipientUserIds: recipients,
+            workspaceId: activeWsId,
+            type: "lop",
+            title: `LOP Baru: ${created.name}`,
+            message: `${ctx.auth.user.name} menambahkan LOP "${created.name}" pada project ${ctx.activeWorkspace.name}.`,
+            href: `/lop/${created.id}`,
+            actorName: ctx.auth.user.name,
+          });
+        }
+      }
     } else if (body.entity === "districts") {
       const created: MasterDistrict = {
         id,
@@ -670,6 +706,7 @@ export async function POST(request: Request) {
     } else if (body.entity === "mandors") {
       const created: MasterMandor = {
         id,
+        workspaceId: activeWsId,
         name: String(item.name || "").trim(),
         noKtp: String(item.noKtp || "").trim(),
         noTelp: String(item.noTelp || "").trim(),
@@ -690,7 +727,10 @@ export async function POST(request: Request) {
         );
       }
       const existingIdx = db.mandorPrices.findIndex(
-        (mp) => mp.mandorId === mandorId && mp.designatorId === designatorId
+        (mp) =>
+          belongsToWorkspace(mp.workspaceId, activeWsId) &&
+          mp.mandorId === mandorId &&
+          mp.designatorId === designatorId
       );
       if (existingIdx >= 0) {
         db.mandorPrices[existingIdx].hargaSatuan = hargaSatuan;
@@ -699,6 +739,7 @@ export async function POST(request: Request) {
       }
       const created: MasterMandorPrice = {
         id,
+        workspaceId: activeWsId,
         mandorId,
         designatorId,
         hargaSatuan,
@@ -707,6 +748,7 @@ export async function POST(request: Request) {
     } else if (body.entity === "kontraks") {
       const created: MasterKontrak = {
         id,
+        workspaceId: activeWsId,
         noKhs: String(item.noKhs || "").trim(),
         judul: String(item.judul || "").trim(),
         tanggal: String(item.tanggal || "").trim(),
@@ -721,6 +763,7 @@ export async function POST(request: Request) {
     } else if (body.entity === "suratPesanans") {
       const created: MasterSuratPesanan = {
         id,
+        workspaceId: activeWsId,
         noSp: String(item.noSp || "").trim(),
         pekerjaan: String(item.pekerjaan || "").trim(),
         kontrakId: String(item.kontrakId || "").trim(),
@@ -736,6 +779,7 @@ export async function POST(request: Request) {
     } else if (body.entity === "personels") {
       const created: MasterPersonel = {
         id,
+        workspaceId: activeWsId,
         nama: String(item.nama || "").trim(),
         nik: String(item.nik || "").trim(),
         jabatan: String(item.jabatan || "").trim(),
@@ -753,7 +797,13 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      if (db.penandatangans.some((p) => p.tokenKey === tokenKey)) {
+      if (
+        db.penandatangans.some(
+          (p) =>
+            belongsToWorkspace(p.workspaceId, activeWsId) &&
+            p.tokenKey === tokenKey
+        )
+      ) {
         return NextResponse.json(
           { error: `Token "${tokenKey}" sudah digunakan pada slot lain.` },
           { status: 400 }
@@ -761,6 +811,7 @@ export async function POST(request: Request) {
       }
       const created: MasterPenandatangan = {
         id,
+        workspaceId: activeWsId,
         slot,
         tokenKey,
         dipakaiDi: normalizeDipakaiDi(item.dipakaiDi),
@@ -836,11 +887,38 @@ export async function PUT(request: Request) {
           { status: 400 }
         );
       }
-      const updated = buildLopRecord(rawNextId, body.item, db.lops[idx], db);
+      const prevLop = db.lops[idx];
+      const updated = {
+        ...buildLopRecord(rawNextId, body.item, prevLop, db),
+        workspaceId: prevLop.workspaceId || DEFAULT_WORKSPACE_ID,
+      };
       if (!updated.name) {
         return NextResponse.json({ error: "Nama LOP wajib diisi." }, { status: 400 });
       }
       db.lops[idx] = updated;
+
+      if (
+        prevLop.verifWaspang !== updated.verifWaspang ||
+        prevLop.verifAdmin !== updated.verifAdmin
+      ) {
+        const ctx = await getActiveWorkspaceContext();
+        if (ctx?.activeWorkspace) {
+          const recipients = ctx.activeWorkspace.memberIds.filter(
+            (uid) => uid !== ctx.auth.user.id
+          );
+          if (recipients.length > 0) {
+            await createNotification({
+              recipientUserIds: recipients,
+              workspaceId: updated.workspaceId,
+              type: "lop",
+              title: `Verifikasi LOP: ${updated.name}`,
+              message: `${ctx.auth.user.name} memperbarui verifikasi LOP "${updated.name}" (Waspang: ${updated.verifWaspang ?? "menunggu"}, Admin: ${updated.verifAdmin ?? "menunggu"}).`,
+              href: `/lop/${updated.id}`,
+              actorName: ctx.auth.user.name,
+            });
+          }
+        }
+      }
       if (rawNextId !== oldId) {
         db.progressEntries = db.progressEntries.map((p) =>
           p.lopId === oldId ? { ...p, lopId: rawNextId } : p

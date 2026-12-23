@@ -120,6 +120,196 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* ============================================
+   Color Presets (Colors Only)
+   ============================================ */
+
+/* n8n Color Palette — Light */
+[data-color-theme="n8n"] {
+  --background: #fbfaf9;
+  --foreground: #201e1d;
+  --card: #ffffff;
+  --card-foreground: #201e1d;
+  --popover: #ffffff;
+  --popover-foreground: #201e1d;
+  --primary: #ff6d5a;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f2ef;
+  --secondary-foreground: #2b2726;
+  --muted: #f3efeb;
+  --muted-foreground: #6c6560;
+  --accent: #fff1ef;
+  --accent-foreground: #b83828;
+  --destructive: #e5484d;
+  --border: #e7e2dd;
+  --input: #ddd7d1;
+  --ring: #ff6d5a;
+  --sidebar: #f7f4f0;
+  --sidebar-foreground: #2b2726;
+  --sidebar-primary: #ff6d5a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #feeae7;
+  --sidebar-accent-foreground: #c93e2c;
+  --sidebar-border: #e7e2dd;
+  --sidebar-ring: #ff6d5a;
+  --chart-1: #ff6d5a;
+  --chart-2: #7c5cff;
+  --chart-3: #13a675;
+  --chart-4: #f59e0b;
+  --chart-5: #3b82f6;
+}
+
+/* n8n Color Palette — Dark */
+.dark[data-color-theme="n8n"] {
+  --background: #19191f;
+  --foreground: #f3f2f4;
+  --card: #24232a;
+  --card-foreground: #f3f2f4;
+  --popover: #28272f;
+  --popover-foreground: #f3f2f4;
+  --primary: #ff6d5a;
+  --primary-foreground: #ffffff;
+  --secondary: #2f2e37;
+  --secondary-foreground: #efedf0;
+  --muted: #2c2b33;
+  --muted-foreground: #a09ca7;
+  --accent: #382728;
+  --accent-foreground: #ff8e7e;
+  --destructive: #ef5350;
+  --border: #3b3944;
+  --input: #42404c;
+  --ring: #ff6d5a;
+  --sidebar: #201f26;
+  --sidebar-foreground: #eae8ec;
+  --sidebar-primary: #ff6d5a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #332527;
+  --sidebar-accent-foreground: #ff8e7e;
+  --sidebar-border: #35333d;
+  --sidebar-ring: #ff6d5a;
+  --chart-1: #ff6d5a;
+  --chart-2: #937bff;
+  --chart-3: #20c997;
+  --chart-4: #fbbf24;
+  --chart-5: #60a5fa;
+}
+
+/* Cobalt Blue MAI Palette — Light */
+[data-color-theme="cobalt"] {
+  --background: #f8faff;
+  --foreground: #111827;
+  --card: #ffffff;
+  --card-foreground: #111827;
+  --popover: #ffffff;
+  --popover-foreground: #111827;
+  --primary: #292eeb;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2ff;
+  --secondary-foreground: #1e293b;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #eef2ff;
+  --accent-foreground: #1f24cc;
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #292eeb;
+  --sidebar: #f1f5fe;
+  --sidebar-foreground: #1e293b;
+  --sidebar-primary: #292eeb;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e0e7ff;
+  --sidebar-accent-foreground: #1f24cc;
+  --sidebar-border: #dde5f4;
+  --sidebar-ring: #292eeb;
+}
+
+/* Cobalt Blue MAI Palette — Dark */
+.dark[data-color-theme="cobalt"] {
+  --background: #0f1424;
+  --foreground: #f1f5f9;
+  --card: #171e34;
+  --card-foreground: #f1f5f9;
+  --popover: #1c243d;
+  --popover-foreground: #f1f5f9;
+  --primary: #5258ff;
+  --primary-foreground: #ffffff;
+  --secondary: #222b47;
+  --secondary-foreground: #e2e8f0;
+  --muted: #1e263f;
+  --muted-foreground: #94a3b8;
+  --accent: #242e52;
+  --accent-foreground: #a5b4fc;
+  --border: #2a3454;
+  --input: #344066;
+  --ring: #5258ff;
+  --sidebar: #13192b;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-primary: #5258ff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #212a4a;
+  --sidebar-accent-foreground: #a5b4fc;
+  --sidebar-border: #252f4d;
+  --sidebar-ring: #5258ff;
+}
+
+/* Emerald Teal Palette — Light */
+[data-color-theme="emerald"] {
+  --background: #f8fcfa;
+  --foreground: #111c18;
+  --card: #ffffff;
+  --card-foreground: #111c18;
+  --popover: #ffffff;
+  --popover-foreground: #111c18;
+  --primary: #059669;
+  --primary-foreground: #ffffff;
+  --secondary: #ecfdf5;
+  --secondary-foreground: #064e3b;
+  --muted: #f0f7f4;
+  --muted-foreground: #5c7068;
+  --accent: #e6f7f0;
+  --accent-foreground: #047857;
+  --border: #dcebe4;
+  --input: #c9ded5;
+  --ring: #059669;
+  --sidebar: #f0f9f5;
+  --sidebar-foreground: #132a22;
+  --sidebar-primary: #059669;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #d8f3e7;
+  --sidebar-accent-foreground: #047857;
+  --sidebar-border: #d7eae1;
+  --sidebar-ring: #059669;
+}
+
+/* Emerald Teal Palette — Dark */
+.dark[data-color-theme="emerald"] {
+  --background: #101a17;
+  --foreground: #edf7f3;
+  --card: #182621;
+  --card-foreground: #edf7f3;
+  --popover: #1c2c26;
+  --popover-foreground: #edf7f3;
+  --primary: #10b981;
+  --primary-foreground: #042419;
+  --secondary: #22352e;
+  --secondary-foreground: #d1fae5;
+  --muted: #1e2e28;
+  --muted-foreground: #92ada2;
+  --accent: #1b382d;
+  --accent-foreground: #6ee7b7;
+  --border: #2b3f37;
+  --input: #344c42;
+  --ring: #10b981;
+  --sidebar: #13201b;
+  --sidebar-foreground: #dff3eb;
+  --sidebar-primary: #10b981;
+  --sidebar-primary-foreground: #042419;
+  --sidebar-accent: #1b3329;
+  --sidebar-accent-foreground: #6ee7b7;
+  --sidebar-border: #263830;
+  --sidebar-ring: #10b981;
+}
+
 @theme {
   /* Status Colors */
   --color-success: #10b981;
@@ -285,8 +475,10 @@
 
 /* Autofill fix */
 input:-webkit-autofill {
-  -webkit-box-shadow: 0 0 0 30px white inset !important;
+  -webkit-box-shadow: 0 0 0 30px var(--background) inset !important;
+  -webkit-text-fill-color: var(--foreground) !important;
 }
 input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0 30px #f1f5f9 inset !important;
+  -webkit-box-shadow: 0 0 0 30px var(--muted) inset !important;
+  -webkit-text-fill-color: var(--foreground) !important;
 }
