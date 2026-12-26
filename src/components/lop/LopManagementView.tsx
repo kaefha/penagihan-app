@@ -2,20 +2,25 @@
 
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { Loader2, Plus, Search, SlidersHorizontal } from "lucide-react";
 import type { MasterLop } from "@/types/opname";
 import { formatRp } from "@/components/master-data/master-helpers";
 import { useMasterData } from "@/components/master-data/use-master-data";
 import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
   SortableTableHead,
-  TableFilterBar,
   TablePagination,
   useTableSortFilter,
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -137,28 +142,15 @@ export function LopManagementView() {
   return (
     <div className="space-y-4">
       {/* Header Judul */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">Manajemen Lokasi</h1>
-            {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Daftar lokasi proyek, status kesiapan dokumen &amp; verifikasi 2-tahap (Waspang &amp;
-            Admin)
-          </p>
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">Manajemen Lokasi</h1>
+          {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
         </div>
-
-        <Button
-          type="button"
-          onClick={() => {
-            setEditingLop(null);
-            setDialogOpen(true);
-          }}
-        >
-          <Plus className="mr-1.5 h-4 w-4" />
-          Tambah Lokasi
-        </Button>
+        <p className="text-sm text-muted-foreground">
+          Daftar lokasi proyek, status kesiapan dokumen &amp; verifikasi 2-tahap (Waspang &amp;
+          Admin)
+        </p>
       </div>
 
       {/* 4 Kartu Ringkasan KPI */}
@@ -218,8 +210,8 @@ export function LopManagementView() {
         </Card>
       </div>
 
-      {/* Bar Filter & Sort di kanan teks */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      {/* Judul Daftar + Ikon Search/Filter & Tombol Tambah Lokasi sejajar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-medium">Daftar Lokasi / LOP</h2>
           <p className="text-sm text-muted-foreground">
@@ -227,51 +219,185 @@ export function LopManagementView() {
           </p>
         </div>
 
-        <TableFilterBar
-          value={table.search}
-          onChange={table.setSearch}
-          placeholder="Cari nama, STO, IHLD..."
-          sort={table.sort}
-          onSortChange={table.setSort}
-          sortOptions={[
-            { key: "name", label: "Nama Lapangan" },
-            { key: "region", label: "Region" },
-            { key: "sto", label: "STO" },
-            { key: "noSp", label: "No SP" },
-            { key: "nilaiSp", label: "Nilai SP" },
-            { key: "docReadyCount", label: "Kesiapan Dokumen" },
-          ]}
-        >
-          <Select value={pmFilter} onValueChange={(v) => setPmFilter(String(v || "ALL"))}>
-            <SelectTrigger className="h-9 w-[155px]" aria-label="Filter PM">
-              <SelectValue placeholder="Semua PM">{pmFilterLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">Semua PM</SelectItem>
-              {data.personels.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.nama}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex shrink-0 items-center gap-2">
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="relative h-9 w-9"
+                  title="Cari nama, STO, IHLD"
+                  aria-label="Cari nama, STO, IHLD"
+                >
+                  <Search className="h-4 w-4" />
+                  {table.search.trim() !== "" && (
+                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary" />
+                  )}
+                </Button>
+              }
+            />
+            <PopoverContent align="end" className="w-60 gap-1.5 p-2.5">
+              <div className="text-xs font-medium">Pencarian Lokasi / LOP</div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={table.search}
+                  onChange={(e) => table.setSearch(e.target.value)}
+                  placeholder="Cari nama, STO, IHLD..."
+                  className="pl-8"
+                />
+              </div>
+              {table.search.trim() !== "" && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 w-full text-xs"
+                  onClick={() => table.setSearch("")}
+                >
+                  Hapus Pencarian
+                </Button>
+              )}
+            </PopoverContent>
+          </Popover>
 
-          <Select value={regionFilter} onValueChange={(v) => setRegionFilter(String(v || "ALL"))}>
-            <SelectTrigger className="h-9 w-[145px]" aria-label="Filter Region">
-              <SelectValue placeholder="Semua Region">
-                {regionFilter === "ALL" ? "Semua Region" : regionFilter}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">Semua Region</SelectItem>
-              {uniqueRegions.map((reg) => (
-                <SelectItem key={reg} value={reg}>
-                  {reg}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </TableFilterBar>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="relative h-9 w-9"
+                  title="Filter & Urutkan"
+                  aria-label="Filter & Urutkan"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  {(pmFilter !== "ALL" ||
+                    regionFilter !== "ALL" ||
+                    table.sort.key !== null) && (
+                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary" />
+                  )}
+                </Button>
+              }
+            />
+            <PopoverContent align="end" className="w-60 gap-2 p-2.5">
+              <div className="text-xs font-medium">Filter &amp; Urutkan</div>
+              <div className="space-y-1">
+                <div className="text-[11px] text-muted-foreground">PM</div>
+                <Select value={pmFilter} onValueChange={(v) => setPmFilter(String(v || "ALL"))}>
+                  <SelectTrigger className="w-full" aria-label="Filter PM">
+                    <SelectValue placeholder="Semua PM">{pmFilterLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Semua PM</SelectItem>
+                    {data.personels.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.nama}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] text-muted-foreground">Region</div>
+                <Select
+                  value={regionFilter}
+                  onValueChange={(v) => setRegionFilter(String(v || "ALL"))}
+                >
+                  <SelectTrigger className="w-full" aria-label="Filter Region">
+                    <SelectValue placeholder="Semua Region">
+                      {regionFilter === "ALL" ? "Semua Region" : regionFilter}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Semua Region</SelectItem>
+                    {uniqueRegions.map((reg) => (
+                      <SelectItem key={reg} value={reg}>
+                        {reg}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] text-muted-foreground">Urutkan</div>
+                <Select
+                  value={
+                    table.sort.key && table.sort.dir
+                      ? `${String(table.sort.key)}:${table.sort.dir}`
+                      : "DEFAULT"
+                  }
+                  onValueChange={(v) => {
+                    const val = String(v || "DEFAULT");
+                    if (val === "DEFAULT") {
+                      table.setSort({ key: null, dir: null });
+                      return;
+                    }
+                    const [k, dir] = val.split(":");
+                    table.setSort({
+                      key: k as typeof table.sort.key,
+                      dir: dir === "desc" ? "desc" : "asc",
+                    });
+                  }}
+                >
+                  <SelectTrigger className="w-full" aria-label="Sort by">
+                    <SelectValue>
+                      {table.sort.key && table.sort.dir
+                        ? `${table.sort.key} (${table.sort.dir})`
+                        : "Default"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DEFAULT">Default</SelectItem>
+                    <SelectItem value="name:asc">Nama Lapangan (A–Z)</SelectItem>
+                    <SelectItem value="name:desc">Nama Lapangan (Z–A)</SelectItem>
+                    <SelectItem value="region:asc">Region (A–Z)</SelectItem>
+                    <SelectItem value="sto:asc">STO (A–Z)</SelectItem>
+                    <SelectItem value="nilaiSp:desc">Nilai SP (Tertinggi)</SelectItem>
+                    <SelectItem value="nilaiSp:asc">Nilai SP (Terendah)</SelectItem>
+                    <SelectItem value="docReadyCount:desc">
+                      Kesiapan Dokumen (Tertinggi)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {(pmFilter !== "ALL" ||
+                regionFilter !== "ALL" ||
+                table.sort.key !== null) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 w-full text-xs"
+                  onClick={() => {
+                    setPmFilter("ALL");
+                    setRegionFilter("ALL");
+                    table.setSort({ key: null, dir: null });
+                  }}
+                >
+                  Reset Filter
+                </Button>
+              )}
+            </PopoverContent>
+          </Popover>
+
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingLop(null);
+              setDialogOpen(true);
+            }}
+          >
+            <Plus className="mr-1.5 h-4 w-4" />
+            Tambah Lokasi
+          </Button>
+        </div>
       </div>
 
       {/* Tabel 8 Kolom */}

@@ -45,6 +45,7 @@ export function createEmptyLopDetail(lopId: string): LopProjectDetail {
     },
     evidenceSectionHeaders: {},
     commcaseItems: [],
+    timelineTasks: [],
     boqSummaryConfig: {
       type: "FBB",
       portPlan: 0,
@@ -163,6 +164,7 @@ export async function readLopDetail(lopId: string): Promise<LopProjectDetail> {
           ? parsed.evidenceSectionHeaders
           : {},
       commcaseItems: Array.isArray(parsed.commcaseItems) ? parsed.commcaseItems : [],
+      timelineTasks: Array.isArray(parsed.timelineTasks) ? parsed.timelineTasks : [],
       boqSummaryConfig:
         parsed.boqSummaryConfig &&
         (parsed.boqSummaryConfig.type === "FBB" || parsed.boqSummaryConfig.type === "MBB")

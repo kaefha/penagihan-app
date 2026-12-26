@@ -197,28 +197,37 @@ function HeaderInlineTable({
       )}
 
       <div className="overflow-hidden rounded-lg border">
-        <table className="w-full text-xs">
+        <table className="w-full table-fixed text-xs">
+          <colgroup>
+            <col className="w-36 sm:w-44" />
+            <col className="w-4" />
+            <col />
+            {!readOnly && <col className="w-10" />}
+          </colgroup>
           <tbody>
             {mode === "tif" ? (
               <>
                 {tifRows.map((row) => (
-                  <tr key={row.id} className="border-b last:border-b-0">
-                    <td className="w-36 bg-muted/35 px-3 py-1.5 font-medium text-muted-foreground sm:w-44">
+                  <tr key={row.id} className="h-9 border-b last:border-b-0">
+                    <td className="truncate bg-muted/35 px-3 py-1.5 font-medium text-muted-foreground">
                       {row.label}
                     </td>
-                    <td className="w-4 bg-muted/35 py-1.5 text-center text-muted-foreground">
+                    <td className="bg-muted/35 py-1.5 text-center text-muted-foreground">
                       :
                     </td>
-                    <td className="px-3 py-1.5 text-foreground" colSpan={readOnly ? 1 : 2}>
+                    <td
+                      className="truncate px-3 py-1.5 text-foreground"
+                      colSpan={readOnly ? 1 : 2}
+                    >
                       {row.value || "-"}
                     </td>
                   </tr>
                 ))}
                 {extraFields.map((field) => (
-                  <tr key={field.id} className="border-b last:border-b-0">
-                    <td className="w-36 bg-muted/35 px-2 py-1 sm:w-44">
+                  <tr key={field.id} className="h-9 border-b last:border-b-0">
+                    <td className="bg-muted/35 px-2 py-1">
                       {readOnly ? (
-                        <span className="px-1 font-medium text-muted-foreground">
+                        <span className="block truncate px-1 font-medium text-muted-foreground">
                           {field.label || "-"}
                         </span>
                       ) : (
@@ -229,16 +238,18 @@ function HeaderInlineTable({
                             handleUpdateRow("extraFields", field.id, "label", e.target.value)
                           }
                           placeholder="Label tambahan..."
-                          className="w-full rounded bg-transparent px-1.5 py-0.5 text-xs font-medium text-muted-foreground outline-none hover:bg-background/60 focus:bg-background focus:ring-1 focus:ring-ring"
+                          className="h-7 w-full rounded bg-transparent px-1.5 text-xs font-medium text-muted-foreground outline-none hover:bg-background/60 focus:bg-background focus:ring-1 focus:ring-ring"
                         />
                       )}
                     </td>
-                    <td className="w-4 bg-muted/35 py-1 text-center text-muted-foreground">
+                    <td className="bg-muted/35 py-1 text-center text-muted-foreground">
                       :
                     </td>
                     <td className="px-2 py-1">
                       {readOnly ? (
-                        <span className="px-1 text-foreground">{field.value || "-"}</span>
+                        <span className="block truncate px-1 text-foreground">
+                          {field.value || "-"}
+                        </span>
                       ) : (
                         <input
                           type="text"
@@ -247,12 +258,12 @@ function HeaderInlineTable({
                             handleUpdateRow("extraFields", field.id, "value", e.target.value)
                           }
                           placeholder="Isi nilai..."
-                          className="w-full rounded bg-transparent px-1.5 py-0.5 text-xs text-foreground outline-none hover:bg-muted/40 focus:bg-background focus:ring-1 focus:ring-ring"
+                          className="h-7 w-full rounded bg-transparent px-1.5 text-xs text-foreground outline-none hover:bg-muted/40 focus:bg-background focus:ring-1 focus:ring-ring"
                         />
                       )}
                     </td>
                     {!readOnly && (
-                      <td className="w-9 px-1 py-1 text-right">
+                      <td className="px-1 py-1 text-right">
                         <Button
                           type="button"
                           variant="ghost"
@@ -269,10 +280,10 @@ function HeaderInlineTable({
               </>
             ) : (
               customRows.map((row) => (
-                <tr key={row.id} className="border-b last:border-b-0">
-                  <td className="w-36 bg-muted/35 px-2 py-1 sm:w-44">
+                <tr key={row.id} className="h-9 border-b last:border-b-0">
+                  <td className="bg-muted/35 px-2 py-1">
                     {readOnly ? (
-                      <span className="px-1 font-medium text-muted-foreground">
+                      <span className="block truncate px-1 font-medium text-muted-foreground">
                         {row.label || "-"}
                       </span>
                     ) : (
@@ -283,16 +294,18 @@ function HeaderInlineTable({
                           handleUpdateRow("customRows", row.id, "label", e.target.value)
                         }
                         placeholder="Nama baris..."
-                        className="w-full rounded bg-transparent px-1.5 py-0.5 text-xs font-medium text-muted-foreground outline-none hover:bg-background/60 focus:bg-background focus:ring-1 focus:ring-ring"
+                        className="h-7 w-full rounded bg-transparent px-1.5 text-xs font-medium text-muted-foreground outline-none hover:bg-background/60 focus:bg-background focus:ring-1 focus:ring-ring"
                       />
                     )}
                   </td>
-                  <td className="w-4 bg-muted/35 py-1 text-center text-muted-foreground">
+                  <td className="bg-muted/35 py-1 text-center text-muted-foreground">
                     :
                   </td>
                   <td className="px-2 py-1">
                     {readOnly ? (
-                      <span className="px-1 text-foreground">{row.value || "-"}</span>
+                      <span className="block truncate px-1 text-foreground">
+                        {row.value || "-"}
+                      </span>
                     ) : (
                       <input
                         type="text"
@@ -301,12 +314,12 @@ function HeaderInlineTable({
                           handleUpdateRow("customRows", row.id, "value", e.target.value)
                         }
                         placeholder="Isi nilai..."
-                        className="w-full rounded bg-transparent px-1.5 py-0.5 text-xs text-foreground outline-none hover:bg-muted/40 focus:bg-background focus:ring-1 focus:ring-ring"
+                        className="h-7 w-full rounded bg-transparent px-1.5 text-xs text-foreground outline-none hover:bg-muted/40 focus:bg-background focus:ring-1 focus:ring-ring"
                       />
                     )}
                   </td>
                   {!readOnly && (
-                    <td className="w-9 px-1 py-1 text-right">
+                    <td className="px-1 py-1 text-right">
                       <Button
                         type="button"
                         variant="ghost"

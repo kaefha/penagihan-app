@@ -1,18 +1,24 @@
 import { toast } from "sonner";
 import type {
   MasterAlatKerja,
+  MasterBank,
   MasterDesignator,
   MasterDistrict,
+  MasterKategoriTower,
   MasterKontrak,
   MasterLop,
   MasterMandor,
   MasterMandorPrice,
+  MasterMilestoneTower,
   MasterPelaksana,
   MasterPenandatangan,
   MasterPersonel,
+  MasterPtType,
   MasterSettings,
   MasterSto,
   MasterSuratPesanan,
+  MasterTematik,
+  MasterTipeOrder,
 } from "@/types/opname";
 
 export interface MasterDataPayload {
@@ -20,9 +26,15 @@ export interface MasterDataPayload {
   districts: MasterDistrict[];
   stos: MasterSto[];
   pelaksanas: MasterPelaksana[];
+  tipeOrders?: MasterTipeOrder[];
+  ptTypes?: MasterPtType[];
+  tematiks?: MasterTematik[];
+  milestoneTowers?: MasterMilestoneTower[];
+  kategoriTowers?: MasterKategoriTower[];
   designators: MasterDesignator[];
   alatKerja: MasterAlatKerja[];
   mandors: MasterMandor[];
+  banks?: MasterBank[];
   mandorPrices: MasterMandorPrice[];
   kontraks: MasterKontrak[];
   suratPesanans: MasterSuratPesanan[];

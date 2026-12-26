@@ -6,20 +6,16 @@ import {
   Check,
   ChevronsUpDown,
   ExternalLink,
-  FolderKanban,
   Loader2,
   Pencil,
   Plus,
   Settings2,
   Trash2,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/components/workspace/WorkspaceProvider";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { WorkspaceProjectDialog } from "@/components/workspace/WorkspaceProjectDialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -28,24 +24,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
-import { Textarea } from "@/components/ui/textarea";
-import { NOTIFICATIONS_UPDATED_EVENT } from "@/types/notification";
-import {
-  getUserInitials,
-  USER_ROLE_LABELS,
-  type PublicUser,
-} from "@/types/user";
+import type { PublicUser } from "@/types/user";
 import type { WorkspaceProject } from "@/types/workspace";
-
-const WORKSPACE_ICONS = ["📁", "🏗️", "📡", "🛠️", "🛰️", "🗺️", "⚡", "🏢"];
 
 export function WorkspaceSwitcher() {
   const {
@@ -62,13 +48,6 @@ export function WorkspaceSwitcher() {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingWs, setEditingWs] = useState<WorkspaceProject | null>(null);
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [icon, setIcon] = useState("📁");
-  const [description, setDescription] = useState("");
-  const [memberIds, setMemberIds] = useState<string[]>([]);
-  const [switchToNew, setSwitchToNew] = useState(true);
-  const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<WorkspaceProject | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -93,12 +72,6 @@ export function WorkspaceSwitcher() {
   function openCreateDialog() {
     setPopoverOpen(false);
     setEditingWs(null);
-    setName("");
-    setCode(`PRJ-${String(workspaces.length + 1).padStart(2, "0")}`);
-    setIcon("📁");
-    setDescription("");
-    setMemberIds([]);
-    setSwitchToNew(true);
     setFormOpen(true);
     void loadAllUsers();
   }
@@ -106,69 +79,8 @@ export function WorkspaceSwitcher() {
   function openEditDialog(ws: WorkspaceProject) {
     setPopoverOpen(false);
     setEditingWs(ws);
-    setName(ws.name);
-    setCode(ws.code);
-    setIcon(ws.icon || "📁");
-    setDescription(ws.description);
-    setMemberIds(ws.memberIds);
     setFormOpen(true);
     void loadAllUsers();
-  }
-
-  function toggleMember(userId: string) {
-    setMemberIds((prev) =>
-      prev.includes(userId)
-        ? prev.filter((id) => id !== userId)
-        : [...prev, userId]
-    );
-  }
-
-  async function handleSaveWorkspace(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) {
-      toast.error("Nama project / workspace wajib diisi.");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const res = await fetch("/api/workspaces", {
-        method: editingWs ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...(editingWs ? { id: editingWs.id } : { switchToNew }),
-          name: name.trim(),
-          code: code.trim(),
-          icon,
-          description: description.trim(),
-          memberIds,
-        }),
-      });
-      const json = (await res.json()) as {
-        workspace?: WorkspaceProject;
-        error?: string;
-      };
-      if (!res.ok || !json.workspace) {
-        toast.error(json.error ?? "Gagal menyimpan workspace project.");
-        return;
-      }
-
-      toast.success(
-        editingWs
-          ? `Project "${json.workspace.name}" diperbarui.`
-          : `Project "${json.workspace.name}" berhasil dibuat.`
-      );
-      setFormOpen(false);
-      await refreshWorkspaces();
-      if (!editingWs && switchToNew) {
-        await switchWorkspace(json.workspace.id);
-      }
-      window.dispatchEvent(new CustomEvent(NOTIFICATIONS_UPDATED_EVENT));
-    } catch {
-      toast.error("Gagal menghubungi server saat menyimpan project.");
-    } finally {
-      setSaving(false);
-    }
   }
 
   async function handleConfirmDelete() {
@@ -341,164 +253,20 @@ export function WorkspaceSwitcher() {
       </Popover>
 
       {/* Dialog Buat / Edit Project Workspace */}
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FolderKanban className="h-4 w-4 text-primary" />
-              {editingWs
-                ? `Edit Project: ${editingWs.name}`
-                : "Buat Project Workspace Baru"}
-            </DialogTitle>
-            <DialogDescription>
-              Setiap project memiliki data LOP, mandor, kontrak, dan dokumen tersendiri.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSaveWorkspace} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>Ikon Project</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {WORKSPACE_ICONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => setIcon(emoji)}
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg border text-base transition-colors ${
-                      icon === emoji
-                        ? "border-primary bg-primary/10"
-                        : "border-border hover:bg-muted"
-                    }`}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="ws-name">
-                  Nama Project <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="ws-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Mis. Project Sumatera Utara Q1"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ws-code">Kode Project</Label>
-                <Input
-                  id="ws-code"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  placeholder="PRJ-02"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ws-desc">Deskripsi Singkat</Label>
-              <Textarea
-                id="ws-desc"
-                rows={2}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Keterangan area, kontrak, atau lingkup project..."
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                  Assign Anggota Tim
-                </Label>
-                <span className="text-xs text-muted-foreground">
-                  {memberIds.length} dipilih
-                </span>
-              </div>
-
-              <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border p-2">
-                {loadingUsers ? (
-                  <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Memuat daftar user...
-                  </div>
-                ) : allUsers.length === 0 ? (
-                  <div className="py-3 text-center text-xs text-muted-foreground">
-                    Tidak ada daftar user.
-                  </div>
-                ) : (
-                  allUsers.map((u) => {
-                    const checked = memberIds.includes(u.id);
-                    return (
-                      <label
-                        key={u.id}
-                        className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50"
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={() => toggleMember(u.id)}
-                          />
-                          <Avatar size="sm">
-                            {u.avatarPath ? (
-                              <AvatarImage src={u.avatarPath} alt={u.name} />
-                            ) : null}
-                            <AvatarFallback className="text-[10px]">
-                              {getUserInitials(u.name, u.username)}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0">
-                            <div className="truncate text-xs font-medium">
-                              {u.name}
-                            </div>
-                            <div className="truncate text-[10px] text-muted-foreground">
-                              @{u.username}
-                            </div>
-                          </div>
-                        </div>
-                        <Badge variant="secondary" className="shrink-0 text-[10px]">
-                          {USER_ROLE_LABELS[u.role]}
-                        </Badge>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {!editingWs && (
-              <label className="flex items-center gap-2 text-xs">
-                <Checkbox
-                  checked={switchToNew}
-                  onCheckedChange={(v) => setSwitchToNew(v)}
-                />
-                <span>Langsung pindah ke workspace project ini setelah dibuat</span>
-              </label>
-            )}
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setFormOpen(false)}
-                disabled={saving}
-              >
-                Batal
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving && <Loader2 className="animate-spin" />}
-                {editingWs ? "Simpan Project" : "Buat Project"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <WorkspaceProjectDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        editingWs={editingWs}
+        nextCode={`PRJ-${String(workspaces.length + 1).padStart(2, "0")}`}
+        users={allUsers}
+        loadingUsers={loadingUsers}
+        onSaved={async (workspace, isEdit, switchAfterCreate) => {
+          await refreshWorkspaces();
+          if (!isEdit && switchAfterCreate) {
+            await switchWorkspace(workspace.id);
+          }
+        }}
+      />
 
       {/* Dialog Konfirmasi Hapus Project */}
       <Dialog

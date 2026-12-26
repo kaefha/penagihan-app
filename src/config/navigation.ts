@@ -11,6 +11,7 @@ import {
   MapPin,
   Settings,
   ShieldCheck,
+  TrendingUp,
 } from "lucide-react";
 
 export interface NavSubItem {
@@ -130,6 +131,12 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
+        title: "Kalkulator Kenaikan",
+        href: "/tools/kenaikan-rab",
+        icon: TrendingUp,
+        description: "Hitung persentase & nominal kenaikan RAB (MBB/FBB), salin format laporan, dan simpan log.",
+      },
+      {
         title: "Master Data",
         href: "/master-data/lop",
         icon: Database,
@@ -141,7 +148,13 @@ export const NAV_GROUPS: NavGroup[] = [
           { title: "Designator", href: "/master-data/designator" },
           { title: "Alat Kerja", href: "/master-data/alat-kerja" },
           { title: "Mandor", href: "/master-data/mandor" },
+          { title: "Bank", href: "/master-data/bank" },
           { title: "Pelaksana", href: "/master-data/pelaksana" },
+          { title: "Tipe Order", href: "/master-data/tipe-order" },
+          { title: "PT (FBB)", href: "/master-data/pt" },
+          { title: "Tematik (MBB)", href: "/master-data/tematik" },
+          { title: "Milestone Tower", href: "/master-data/milestone-tower" },
+          { title: "Kategori Tower", href: "/master-data/kategori-tower" },
           { title: "Kontrak", href: "/master-data/kontrak" },
           { title: "Surat Pesanan", href: "/master-data/surat-pesanan" },
           { title: "Personel", href: "/master-data/personel" },

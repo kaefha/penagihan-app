@@ -9,10 +9,17 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const lopId = decodeURIComponent(id);
-  const detail = await readLopDetail(lopId);
-  return NextResponse.json({ detail });
+  try {
+    const { id } = await context.params;
+    const lopId = decodeURIComponent(id);
+    const detail = await readLopDetail(lopId);
+    return NextResponse.json({ detail });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Gagal memuat detail LOP." },
+      { status: 500 }
+    );
+  }
 }
 
 export async function PUT(

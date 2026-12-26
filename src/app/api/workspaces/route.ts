@@ -9,6 +9,7 @@ import {
 import {
   WORKSPACE_COOKIE_NAME,
   type WorkspaceProject,
+  type WorkspaceProjectType,
 } from "@/types/workspace";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +63,8 @@ export async function POST(req: Request) {
     typeof body.description === "string" ? body.description.trim() : "";
   const icon =
     typeof body.icon === "string" && body.icon.trim() ? body.icon.trim() : "📁";
+  const projectType: WorkspaceProjectType =
+    body.projectType === "MBB" ? "MBB" : "FBB";
 
   const rawMembers = Array.isArray(body.memberIds)
     ? body.memberIds.map((m) => String(m).trim()).filter(Boolean)
@@ -73,6 +76,7 @@ export async function POST(req: Request) {
     id: `ws_${crypto.randomUUID().slice(0, 8)}`,
     name,
     code,
+    projectType,
     description,
     icon,
     memberIds,
@@ -168,6 +172,12 @@ export async function PATCH(req: Request) {
       typeof body.code === "string" && body.code.trim()
         ? body.code.trim().toUpperCase()
         : existing.code,
+    projectType:
+      body.projectType === "MBB"
+        ? "MBB"
+        : body.projectType === "FBB"
+          ? "FBB"
+          : (existing.projectType ?? "FBB"),
     description:
       typeof body.description === "string"
         ? body.description.trim()

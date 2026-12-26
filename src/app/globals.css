@@ -372,6 +372,7 @@
   html {
     @apply font-sans;
     font-size: 90%;
+    scrollbar-gutter: stable;
   }
 }
 

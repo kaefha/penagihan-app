@@ -5,6 +5,7 @@ import { Loader2, MapPin, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type {
   MasterAlatKerja,
+  MasterBank,
   MasterDesignator,
   MasterDistrict,
   MasterKontrak,
@@ -14,6 +15,7 @@ import type {
   MasterSettings,
 } from "@/types/opname";
 import { AssignLopDialog, LopMultiSelectChecklist } from "./AssignLopDialog";
+import { BankLogoBadge } from "@/components/shared/BankLogoBadge";
 import { RowActionMenu } from "@/components/shared/RowActionMenu";
 import {
   SortableTableHead,
@@ -94,6 +96,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   const [kontraks, setKontraks] = useState<MasterKontrak[]>([]);
   const [alatKerja, setAlatKerja] = useState<MasterAlatKerja[]>([]);
   const [mandors, setMandors] = useState<MasterMandor[]>([]);
+  const [banks, setBanks] = useState<MasterBank[]>([]);
   const [mandorPrices, setMandorPrices] = useState<MasterMandorPrice[]>([]);
   const [settings, setSettings] = useState<MasterSettings>({
     retensiPersen: 5,
@@ -132,6 +135,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   const [mndName, setMndName] = useState("");
   const [mndKtp, setMndKtp] = useState("");
   const [mndTelp, setMndTelp] = useState("");
+  const [mndBankId, setMndBankId] = useState("");
   const [mndRek, setMndRek] = useState("");
   const [mndLopIds, setMndLopIds] = useState<string[]>([]);
   const [assignMandorTarget, setAssignMandorTarget] = useState<{
@@ -159,6 +163,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
         kontraks: MasterKontrak[];
         alatKerja: MasterAlatKerja[];
         mandors: MasterMandor[];
+        banks?: MasterBank[];
         mandorPrices: MasterMandorPrice[];
         settings: MasterSettings;
       };
@@ -168,6 +173,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
       setKontraks(data.kontraks ?? []);
       setAlatKerja(data.alatKerja ?? []);
       setMandors(data.mandors ?? []);
+      setBanks(data.banks ?? []);
       setMandorPrices(data.mandorPrices ?? []);
       if (data.settings) setSettings(data.settings);
       if (data.mandors?.length) {
@@ -184,8 +190,37 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
   }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
+    fetch("/api/master-data", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        setLops(data.lops ?? []);
+        setDistricts(data.districts ?? []);
+        setDesignators(data.designators ?? []);
+        setKontraks(data.kontraks ?? []);
+        setAlatKerja(data.alatKerja ?? []);
+        setMandors(data.mandors ?? []);
+        setBanks(data.banks ?? []);
+        setMandorPrices(data.mandorPrices ?? []);
+        if (data.settings) setSettings(data.settings);
+        if (data.mandors?.length) {
+          setMpMandorId((prev) => prev || data.mandors[0].id);
+        }
+        if (data.designators?.length) {
+          setMpDesignatorId((prev) => prev || data.designators[0].id);
+        }
+      })
+      .catch(() => {
+        if (active) toast.error("Gagal memuat Master Data.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function saveEntity(
     entity: string,
@@ -454,6 +489,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   setMndName("");
                   setMndKtp("");
                   setMndTelp("");
+                  setMndBankId("");
                   setMndRek("");
                   setMndLopIds([]);
                   setMndDialogOpen(true);
@@ -1052,12 +1088,33 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                   {mndTable.pagedRows.length > 0 ? (
                     mndTable.pagedRows.map((m) => {
                       const linkedLops = lops.filter((l) => l.mandorId === m.id);
+                      const bankObj = m.bankId
+                        ? banks.find((b) => b.id === m.bankId)
+                        : undefined;
                       return (
                         <TableRow key={m.id}>
                           <TableCell className="font-medium">{m.name}</TableCell>
                           <TableCell>{m.noKtp || "-"}</TableCell>
                           <TableCell>{m.noTelp || "-"}</TableCell>
-                          <TableCell>{m.noRek || "-"}</TableCell>
+                          <TableCell>
+                            {bankObj || m.bankName || m.noRek ? (
+                              <div className="flex items-center gap-2">
+                                {bankObj && <BankLogoBadge bank={bankObj} size="sm" />}
+                                <div className="min-w-0">
+                                  {(bankObj?.name || m.bankName) && (
+                                    <div className="text-xs text-muted-foreground">
+                                      {bankObj?.name || m.bankName}
+                                    </div>
+                                  )}
+                                  <div className="font-mono text-xs font-medium">
+                                    {m.noRek || "-"}
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              "-"
+                            )}
+                          </TableCell>
                           <TableCell>
                             {linkedLops.length === 0 ? (
                               <span className="text-xs text-muted-foreground">Belum ada LOP</span>
@@ -1100,6 +1157,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                                   setMndName(m.name);
                                   setMndKtp(m.noKtp);
                                   setMndTelp(m.noTelp);
+                                  setMndBankId(m.bankId ?? "");
                                   setMndRek(m.noRek);
                                   setMndLopIds(linkedLops.map((l) => l.id));
                                   setMndDialogOpen(true);
@@ -1137,6 +1195,7 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                       name: mndName,
                       noKtp: mndKtp,
                       noTelp: mndTelp,
+                      bankId: mndBankId,
                       noRek: mndRek,
                       assignLopIds: mndLopIds,
                     },
@@ -1174,13 +1233,58 @@ export function MasterDataManager({ section }: { section: MasterSection }) {
                     onChange={(e) => setMndTelp(e.target.value)}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">No. Rekening</Label>
-                  <Input
-                    placeholder="Bank & Nomor Rekening"
-                    value={mndRek}
-                    onChange={(e) => setMndRek(e.target.value)}
-                  />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs">Bank</Label>
+                      <a
+                        href="/master-data/bank"
+                        className="text-[11px] text-primary hover:underline"
+                      >
+                        Kelola Bank
+                      </a>
+                    </div>
+                    <Select
+                      value={mndBankId || "__NONE__"}
+                      onValueChange={(v) =>
+                        setMndBankId(v === "__NONE__" ? "" : String(v || ""))
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Pilih Bank">
+                          {(() => {
+                            const selected = banks.find((b) => b.id === mndBankId);
+                            if (!selected) return "Pilih Bank";
+                            return (
+                              <span className="inline-flex items-center gap-2 truncate">
+                                <BankLogoBadge bank={selected} size="sm" />
+                                <span className="truncate">{selected.name}</span>
+                              </span>
+                            );
+                          })()}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__NONE__">- Pilih Bank -</SelectItem>
+                        {banks.map((b) => (
+                          <SelectItem key={b.id} value={b.id}>
+                            <span className="inline-flex items-center gap-2">
+                              <BankLogoBadge bank={b} size="sm" />
+                              <span>{b.name}</span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">No. Rekening</Label>
+                    <Input
+                      placeholder="Nomor Rekening"
+                      value={mndRek}
+                      onChange={(e) => setMndRek(e.target.value)}
+                    />
+                  </div>
                 </div>
                 <LopMultiSelectChecklist
                   label="Tetapkan ke LOP Terkait (Mandor)"

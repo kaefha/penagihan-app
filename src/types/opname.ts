@@ -16,6 +16,31 @@ export interface LopGeneratedDoc {
   generatedAt: string;
 }
 
+export type OpnameMandorScheme = "normal" | "70_30";
+
+export interface LopMandorSchemeEntry {
+  id: string;
+  workspaceId?: string;
+  lopId: string;
+  mandorId: string;
+  scheme: OpnameMandorScheme;
+}
+
+export interface LopDateChangeLog {
+  id: string;
+  fromDate: string;
+  toDate: string;
+  reason: string;
+  changedBy: string;
+  changedAt: string;
+}
+
+export interface LopDetailProgress {
+  targetAanwijzing?: string;
+  permitSite?: "OK" | "NOK" | "";
+  keteranganDetil?: string;
+}
+
 export interface MasterLop {
   id: string;
   workspaceId?: string;
@@ -30,12 +55,45 @@ export interface MasterLop {
   sto?: string;
   pid?: string;
   wbs?: string;
+  site?: string;
+  namaSite?: string;
+  tematik?: string;
+  batch?: string;
+  tanggalWo?: string;
+  jarakAwal?: string;
+  catuanAwal?: string;
+  catuanFo?: string;
+  tipeOrderId?: string;
+  nimOrder?: string;
+  ptTypeId?: string;
+  tematikId?: string;
+  milestoneTowerId?: string;
+  kategoriTowerId?: string;
+  milestoneMain?: string;
+  milestoneSub?: string;
+  statusUpdatedAt?: string;
+  subStatusUpdatedAt?: string;
+  planGoLive?: string;
+  realGoLive?: string;
+  keterangan?: string;
+  portPlan?: string;
+  portReal?: string;
+  planK12?: string;
+  planK24?: string;
+  planK48?: string;
+  targetDate?: string;
+  targetDateLogs?: LopDateChangeLog[];
+  rfsDate?: string;
+  rfsDateLogs?: LopDateChangeLog[];
+  detailProgress?: LopDetailProgress;
+  kendalaList?: string[];
   pelaksanaId?: string;
   pelaksana?: string;
   kontrakId?: string;
   suratPesananId?: string;
   mandorId?: string;
   subcon?: string;
+  opnameScheme?: OpnameMandorScheme;
   nilaiSp?: number;
   docReadiness?: LopDocReadiness;
   verifWaspang?: VerificationStageStatus;
@@ -68,7 +126,18 @@ export interface MasterMandor {
   name: string;
   noKtp: string;
   noTelp: string;
+  bankId?: string;
+  bankName?: string;
   noRek: string;
+}
+
+export interface MasterBank {
+  id: string;
+  code: string;
+  name: string;
+  color?: string;
+  logoUrl?: string;
+  keterangan?: string;
 }
 
 export interface MasterMandorPrice {
@@ -94,6 +163,41 @@ export interface MasterSto {
 
 export interface MasterPelaksana {
   id: string;
+  name: string;
+  keterangan?: string;
+}
+
+export interface MasterTipeOrder {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  keterangan?: string;
+}
+
+export interface MasterPtType {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  keterangan?: string;
+}
+
+export interface MasterTematik {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  keterangan?: string;
+}
+
+export interface MasterMilestoneTower {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  keterangan?: string;
+}
+
+export interface MasterKategoriTower {
+  id: string;
+  workspaceId?: string;
   name: string;
   keterangan?: string;
 }
@@ -210,9 +314,15 @@ export interface AppDatabase {
   districts: MasterDistrict[];
   stos: MasterSto[];
   pelaksanas: MasterPelaksana[];
+  tipeOrders?: MasterTipeOrder[];
+  ptTypes?: MasterPtType[];
+  tematiks?: MasterTematik[];
+  milestoneTowers?: MasterMilestoneTower[];
+  kategoriTowers?: MasterKategoriTower[];
   designators: MasterDesignator[];
   alatKerja: MasterAlatKerja[];
   mandors: MasterMandor[];
+  banks?: MasterBank[];
   mandorPrices: MasterMandorPrice[];
   kontraks: MasterKontrak[];
   suratPesanans: MasterSuratPesanan[];
@@ -222,6 +332,7 @@ export interface AppDatabase {
   progressEntries: ProgressEntry[];
   kasbonEntries: KasbonEntry[];
   hdpeUsages: HdpeUsageEntry[];
+  lopMandorSchemes?: LopMandorSchemeEntry[];
 }
 
 export interface LopUploadedAsset {
@@ -312,6 +423,25 @@ export interface LopCommcaseItem {
 
 export type LopAanwijzingType = "FBB" | "MBB";
 
+export type LopTimelineStatus = "todo" | "in_progress" | "review" | "done";
+export type LopTimelinePriority = "low" | "medium" | "high" | "critical";
+
+export interface LopTimelineTask {
+  id: string;
+  parentId?: string | null;
+  nextTaskIds?: string[];
+  title: string;
+  phase: string;
+  status: LopTimelineStatus;
+  priority: LopTimelinePriority;
+  assignee: string;
+  startDate: string;
+  endDate: string;
+  progress: number;
+  isMilestone?: boolean;
+  notes?: string;
+}
+
 export interface LopBoqSummaryConfig {
   type: LopAanwijzingType;
   portPlan?: number;
@@ -323,6 +453,7 @@ export interface LopProjectDetail {
   infoEvidenceHeader?: LopEvidenceHeaderConfig;
   evidenceSectionHeaders?: Record<string, LopSectionEvidenceHeaderConfig>;
   commcaseItems?: LopCommcaseItem[];
+  timelineTasks?: LopTimelineTask[];
   boqSummaryConfig?: LopBoqSummaryConfig;
   opmConfig: LopOpmConfig;
   opmGroups: LopOdpGroup[];

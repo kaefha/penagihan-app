@@ -14,6 +14,7 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
+  GanttChart,
   Gauge,
   GitBranch,
   Images,
@@ -55,6 +56,7 @@ import { LopBoqTab } from "./tabs/LopBoqTab";
 import { LopChecklistTab } from "./tabs/LopChecklistTab";
 import { LopCommcaseTab } from "./tabs/LopCommcaseTab";
 import { LopDetailLocationTab } from "./tabs/LopDetailLocationTab";
+import { LopTimelineTab } from "./tabs/LopTimelineTab";
 import {
   LopInfoEvidenceTab,
   LopSectionEvidenceHeaderCard,
@@ -81,9 +83,10 @@ interface LopMenuGroup {
 }
 
 const STATIC_GENERAL_ITEMS: readonly LopMenuItem[] = [
-  { value: "detail-lokasi", label: "Detail Lokasi", icon: MapPin },
+  { value: "detail-lokasi", label: "Detail Status & Lokasi", icon: MapPin },
   { value: "checklist", label: "Checklist", icon: ListChecks },
   { value: "commcase", label: "Commcase", icon: Wallet },
+  { value: "timeline", label: "Project Timeline", icon: GanttChart },
 ];
 
 const STATIC_EVIDENCE_ITEMS: readonly LopMenuItem[] = [
@@ -217,7 +220,13 @@ function createClientDefaultDetail(lopId: string): LopProjectDetail {
 export function LopDetailView({ lopId }: { lopId: string }) {
   const { loading, data, reload, saveEntity } = useMasterData();
   const [editOpen, setEditOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>("detail-lokasi");
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab) return tab;
+    }
+    return "detail-lokasi";
+  });
   const [detail, setDetail] = useState<LopProjectDetail>(() =>
     createClientDefaultDetail(lopId)
   );
@@ -228,8 +237,24 @@ export function LopDetailView({ lopId }: { lopId: string }) {
     let active = true;
     fetch(`/api/lop-detail/${encodeURIComponent(lopId)}`, { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) throw new Error("Gagal memuat detail bahan LOP.");
-        return (await res.json()) as { detail?: LopProjectDetail };
+        const contentType = res.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          if (res.redirected && res.url.includes("/login")) {
+            window.location.href = "/login";
+          }
+          throw new Error("Sesi berakhir atau respon server bukan JSON.");
+        }
+        const json = (await res.json()) as {
+          detail?: LopProjectDetail;
+          error?: string;
+        };
+        if (!res.ok) {
+          if (res.status === 401) {
+            window.location.href = "/login";
+          }
+          throw new Error(json.error || "Gagal memuat detail bahan LOP.");
+        }
+        return json;
       })
       .then((payload) => {
         if (active && payload.detail) {
@@ -355,6 +380,10 @@ export function LopDetailView({ lopId }: { lopId: string }) {
         (detail.commcaseItems?.length ?? 0) > 0
           ? String(detail.commcaseItems!.length)
           : "",
+      timeline:
+        (detail.timelineTasks?.length ?? 0) > 0
+          ? String(detail.timelineTasks!.length)
+          : "",
       survei: `${surveiFilled}/4`,
       "evident-pekerjaan": pekerjaanPhotos > 0 ? String(pekerjaanPhotos) : "",
       "evident-pasca": pascaPhotos > 0 ? String(pascaPhotos) : "",
@@ -418,7 +447,13 @@ export function LopDetailView({ lopId }: { lopId: string }) {
   }
 
   function handleSelectTab(nextTab: string) {
-    setActiveTab(nextTab === "evident" ? "evident-pekerjaan" : nextTab);
+    const resolved = nextTab === "evident" ? "evident-pekerjaan" : nextTab;
+    setActiveTab(resolved);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", resolved);
+      window.history.replaceState(null, "", url.toString());
+    }
   }
 
   async function saveDetailPatch(patch: Partial<LopProjectDetail>) {
@@ -624,6 +659,13 @@ export function LopDetailView({ lopId }: { lopId: string }) {
             sp={sp}
             kontrak={kontrak}
             district={district}
+            districts={data.districts}
+            stos={data.stos}
+            tipeOrders={data.tipeOrders ?? []}
+            ptTypes={data.ptTypes ?? []}
+            tematiks={data.tematiks ?? []}
+            milestoneTowers={data.milestoneTowers ?? []}
+            kategoriTowers={data.kategoriTowers ?? []}
             stoObj={stoObj}
             mandor={mandor}
             pelaksanaObj={pelaksanaObj}
@@ -674,6 +716,17 @@ export function LopDetailView({ lopId }: { lopId: string }) {
             commcaseItems={detail.commcaseItems ?? []}
             onSaveCommcaseItems={(commcaseItems) =>
               saveDetailPatch({ commcaseItems })
+            }
+          />
+        </TabsContent>
+
+        <TabsContent value="timeline" className="mt-0">
+          <LopTimelineTab
+            lopId={lop.id}
+            lopName={lop.name}
+            tasks={detail.timelineTasks ?? []}
+            onSaveTasks={(timelineTasks) =>
+              saveDetailPatch({ timelineTasks })
             }
           />
         </TabsContent>

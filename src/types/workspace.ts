@@ -1,7 +1,10 @@
+export type WorkspaceProjectType = "FBB" | "MBB";
+
 export interface WorkspaceProject {
   id: string;
   name: string;
   code: string;
+  projectType?: WorkspaceProjectType;
   description: string;
   icon: string;
   memberIds: string[];

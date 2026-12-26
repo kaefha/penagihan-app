@@ -628,10 +628,10 @@ EXCLUDED_HIGHWAY_TYPES = {"proposed", "construction", "abandoned", "razed", "ele
 WATERWAY_TYPES = {"river", "stream", "canal", "drain", "ditch", "brook"}
 
 OVERPASS_ENDPOINTS = [
-    ("https://overpass-api.de/api/interpreter", 12),
-    ("https://lz4.overpass-api.de/api/interpreter", 12),
-    ("https://overpass.private.coffee/api/interpreter", 12),
-    ("https://overpass.openstreetmap.fr/api/interpreter", 12),
+    ("https://overpass.openstreetmap.fr/api/interpreter", 10),
+    ("https://lz4.overpass-api.de/api/interpreter", 10),
+    ("https://overpass-api.de/api/interpreter", 8),
+    ("https://overpass.private.coffee/api/interpreter", 8),
 ]
 _DEAD_OVERPASS_ENDPOINTS: set = set()
 _PREFERRED_OVERPASS_ENDPOINT: Optional[str] = None
@@ -964,50 +964,15 @@ def fetch_osm_roads_for_features(
 
     cache_key = ""
     if sampled_pts:
-        sig_payload = json.dumps({"r": radius_m, "pts": sampled_pts}, separators=(",", ":"))
+        sig_payload = json.dumps({"v": 3, "r": radius_m, "pts": sampled_pts}, separators=(",", ":"))
         cache_key = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()[:24]
         cached = _read_osm_cache(cache_key)
         if cached is not None:
             return cached
 
-    # Strategi Utama: Overpass `around:` per chunk ~100 titik (lebih cepat & paralel)
-    if sampled_pts:
-        chunk_size = 100
-        seen_ids = set()
-        merged: List[Dict[str, Any]] = []
-        success_chunks = 0
-
-        chunks = [sampled_pts[i : i + chunk_size] for i in range(0, len(sampled_pts), chunk_size)]
-        queries: List[str] = []
-        for ch in chunks:
-            coord_str = ",".join(f"{lat},{lon}" for lat, lon in ch)
-            queries.append(
-                f'[out:json][timeout:15];'
-                f'(way["highway"](around:{radius_m},{coord_str});'
-                f'way["waterway"](around:{radius_m},{coord_str}););'
-                f'out body;>;out skel qt;'
-            )
-
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            futures = [executor.submit(_post_overpass_query, q) for q in queries]
-            for fut in as_completed(futures):
-                try:
-                    for r in fut.result():
-                        if r["id"] not in seen_ids:
-                            seen_ids.add(r["id"])
-                            merged.append(r)
-                    success_chunks += 1
-                except Exception:
-                    continue
-
-        if success_chunks > 0:
-            if cache_key and merged:
-                _write_osm_cache(cache_key, merged)
-            return merged
-
-    # Fallback ke koridor tile kecil pada OSM v0.6 API (~1.6 km per sel) bila Overpass down
+    # Strategi Utama: Overpass BBOX per koridor tile (~1.6 km per sel) — jauh lebih cepat & lengkap
     grid_step = 0.015
-    pad_deg = max(35.0, buffer_meters) / 111320.0
+    pad_deg = max(35.0, float(radius_m)) / 111320.0
     cell_keys = set()
     for lat, lon in sampled_pts:
         r0 = math.floor((lat - pad_deg) / grid_step)
@@ -1032,7 +997,27 @@ def fetch_osm_roads_for_features(
         return []
 
     seen_ids = set()
-    merged = []
+    merged: List[Dict[str, Any]] = []
+    batch_size = 12
+    tile_batches = [tiles[i : i + batch_size] for i in range(0, len(tiles), batch_size)]
+    overpass_ok_batches = 0
+
+    for batch in tile_batches:
+        try:
+            for r in _fetch_overpass_batch(batch):
+                if r["id"] not in seen_ids:
+                    seen_ids.add(r["id"])
+                    merged.append(r)
+            overpass_ok_batches += 1
+        except Exception:
+            continue
+
+    if overpass_ok_batches > 0:
+        if cache_key and merged and overpass_ok_batches == len(tile_batches):
+            _write_osm_cache(cache_key, merged)
+        return merged
+
+    # Fallback ke OSM v0.6 API bila seluruh server Overpass sedang down
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = {executor.submit(_fetch_osm_api_recursive, t): t for t in tiles}
         for fut in as_completed(futures):
@@ -1460,29 +1445,33 @@ def export_cad(payload_path: str, output_dir: str, basename: str) -> Dict[str, A
                 )
 
     if road_style == "double-line" and road_buffers:
+        simplify_tol = min(0.35, max(0.05, half_width * 0.2))
         try:
             if len(road_buffers) > 300:
                 chunk_unions = [
                     unary_union(road_buffers[i : i + 250])
                     for i in range(0, len(road_buffers), 250)
                 ]
-                merged = unary_union(chunk_unions).simplify(0.45, preserve_topology=True)
+                merged = unary_union(chunk_unions).simplify(simplify_tol, preserve_topology=True)
             else:
-                merged = unary_union(road_buffers).simplify(0.45, preserve_topology=True)
+                merged = unary_union(road_buffers).simplify(simplify_tol, preserve_topology=True)
         except Exception:
             merged = None
+
+        def _collect_polygons(geom: Any, out: List[Polygon]) -> None:
+            if geom is None or getattr(geom, "is_empty", False):
+                return
+            if isinstance(geom, Polygon):
+                out.append(geom)
+            elif hasattr(geom, "geoms"):
+                for sub in geom.geoms:
+                    _collect_polygons(sub, out)
+
         polys: List[Polygon] = []
-        if merged is not None:
-            if isinstance(merged, Polygon):
-                polys = [merged]
-            elif hasattr(merged, "geoms"):
-                polys = [g for g in merged.geoms if isinstance(g, Polygon)]
+        _collect_polygons(merged, polys)
         if not polys:
             for b in road_buffers:
-                if isinstance(b, Polygon):
-                    polys.append(b)
-                elif hasattr(b, "geoms"):
-                    polys.extend(g for g in b.geoms if isinstance(g, Polygon))
+                _collect_polygons(b, polys)
 
         merged_attribs: Dict[str, Any] = {"layer": "JALAN_GABUNGAN", "linetype": road_linetype}
         if road_thickness > 0:
@@ -2248,8 +2237,15 @@ def main() -> None:
                 corridor_payload = json.load(f)
             c_features = corridor_payload.get("features", [])
             c_buffer = float(corridor_payload.get("bufferMeters", 150.0) or 150.0)
-            roads = fetch_osm_roads_for_features(c_features, c_buffer)
-            result = {"ok": True, "roads": roads, "roadWarning": None}
+            try:
+                roads = fetch_osm_roads_for_features(c_features, c_buffer)
+                result = {"ok": True, "roads": roads, "roadWarning": None}
+            except Exception as road_exc:
+                result = {
+                    "ok": True,
+                    "roads": [],
+                    "roadWarning": f"Gagal mengambil data jalan OSM: {road_exc}",
+                }
         elif cmd == "export-cad":
             payload_path = sys.argv[2]
             output_dir = sys.argv[3]

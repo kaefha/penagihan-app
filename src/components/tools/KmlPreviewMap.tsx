@@ -245,7 +245,9 @@ export default function KmlPreviewMap({
       center: [-2.5, 118.0],
       zoom: 5,
       preferCanvas: true,
+      zoomControl: false,
     });
+    L.control.zoom({ position: "bottomright" }).addTo(map);
     const overlay = L.layerGroup().addTo(map);
 
     const emitViewport = () => {
@@ -255,10 +257,27 @@ export default function KmlPreviewMap({
     };
     map.on("moveend zoomend", emitViewport);
 
+    let resizeRaf = 0;
+    const resizeObserver = new ResizeObserver(() => {
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      resizeRaf = window.requestAnimationFrame(() => {
+        if (
+          containerRef.current &&
+          containerRef.current.clientWidth > 0 &&
+          containerRef.current.clientHeight > 0
+        ) {
+          map.invalidateSize({ animate: false });
+        }
+      });
+    });
+    resizeObserver.observe(containerRef.current);
+
     mapRef.current = map;
     overlayRef.current = overlay;
 
     return () => {
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      resizeObserver.disconnect();
       map.off("moveend zoomend", emitViewport);
       map.stop();
       overlay.clearLayers();

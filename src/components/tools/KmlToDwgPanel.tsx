@@ -832,6 +832,135 @@ export function KmlToDwgPanel() {
     return counts;
   }, [kmlData]);
 
+  function handleGenerateMissingCorridorRoads() {
+    if (!kmlData || kmlData.features.length === 0) {
+      toast.error("Muat file KML/KMZ terlebih dahulu.");
+      return;
+    }
+
+    const lineFeatures = (
+      exportAllKmlFeatures || visibleFeatures.length === 0
+        ? kmlData.features
+        : visibleFeatures
+    ).filter((f) => f.type === "LineString" && f.coordinates.length >= 2);
+
+    if (lineFeatures.length === 0) {
+      toast.info("Tidak ada jalur garis (LineString) pada KML untuk dibuatkan jalan.");
+      return;
+    }
+
+    const existingRoads = kmlData.roads;
+    const refLat = lineFeatures[0].coordinates[0][0];
+    const refLon = lineFeatures[0].coordinates[0][1];
+    const cosLat = Math.cos((refLat * Math.PI) / 180);
+    const toXY = ([lat, lon]: [number, number]): [number, number] => [
+      (lon - refLon) * 111320 * cosLat,
+      (lat - refLat) * 111320,
+    ];
+
+    const roadSegmentsXY = existingRoads
+      .filter((r) => r.coordinates.length >= 2)
+      .map((r) => {
+        const pts = r.coordinates.map(toXY);
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const [x, y] of pts) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        return { pts, minX, maxX, minY, maxY };
+      });
+
+    const thresholdMeters = 22;
+    const isNearAnyRoad = (pt: [number, number]): boolean => {
+      const [px, py] = toXY(pt);
+      for (const road of roadSegmentsXY) {
+        if (
+          px + thresholdMeters < road.minX ||
+          px - thresholdMeters > road.maxX ||
+          py + thresholdMeters < road.minY ||
+          py - thresholdMeters > road.maxY
+        ) {
+          continue;
+        }
+        for (let i = 0; i < road.pts.length - 1; i++) {
+          const d = pointToSegmentDistMeters(
+            px,
+            py,
+            road.pts[i][0],
+            road.pts[i][1],
+            road.pts[i + 1][0],
+            road.pts[i + 1][1]
+          );
+          if (d <= thresholdMeters) return true;
+        }
+      }
+      return false;
+    };
+
+    const generated: typeof existingRoads = [];
+    let nextIdx =
+      existingRoads.filter((r) => r.id.startsWith("corridor-road-")).length + 1;
+
+    for (const feat of lineFeatures) {
+      // Sample every ~20m so long segments with sparse vertices are checked accurately
+      const sampled: [number, number][] = [];
+      for (let i = 0; i < feat.coordinates.length - 1; i++) {
+        const a = feat.coordinates[i];
+        const b = feat.coordinates[i + 1];
+        const segLen = calcPathLengthMeters([a, b]);
+        const steps = Math.max(1, Math.ceil(segLen / 20));
+        for (let s = 0; s < steps; s++) {
+          const t = s / steps;
+          sampled.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+      }
+      sampled.push(feat.coordinates[feat.coordinates.length - 1]);
+
+      let currentRun: [number, number][] = [];
+      const flushRun = () => {
+        if (currentRun.length >= 2 && calcPathLengthMeters(currentRun) >= 15) {
+          generated.push({
+            id: `corridor-road-${Date.now()}-${nextIdx}`,
+            name: `Jalan Koridor ${nextIdx}`,
+            highway: "unclassified",
+            coordinates: currentRun,
+          });
+          nextIdx += 1;
+        }
+        currentRun = [];
+      };
+
+      for (const pt of sampled) {
+        if (!isNearAnyRoad(pt)) {
+          currentRun.push(pt);
+        } else {
+          flushRun();
+        }
+      }
+      flushRun();
+    }
+
+    if (generated.length === 0) {
+      toast.info("Semua segmen jalur kabel sudah memiliki jalan di sekitarnya.");
+      return;
+    }
+
+    setKmlData((prev) =>
+      prev ? { ...prev, roads: [...prev.roads, ...generated] } : prev
+    );
+    setSelectedRoadCats((prev) =>
+      prev.local ? prev : { ...prev, local: true }
+    );
+    toast.success(
+      `Berhasil membuat ${generated.length} ruas jalan pada segmen kabel yang kosong.`
+    );
+  }
+
   const componentGroups = useMemo(() => {
     if (!kmlData) return [];
     const byKey = new Map<string, KmlFeature[]>();
@@ -1135,6 +1264,17 @@ export function KmlToDwgPanel() {
                   {drawBoxMode ? "Drag Kotak di Peta..." : "Gambar Kotak Area"}
                 </button>
 
+                <button
+                  type="button"
+                  disabled={!kmlData || loadingRoads}
+                  onClick={handleGenerateMissingCorridorRoads}
+                  className="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 text-xs font-medium transition-colors hover:bg-muted/50 disabled:opacity-50"
+                  title="Otomatis buat ruas jalan pada segmen kabel KML yang belum terdeteksi jalan OSM di sekitarnya"
+                >
+                  <Route className="h-3.5 w-3.5" />
+                  Buat Jalan Segmen Kosong
+                </button>
+
                 {customBox && (
                   <button
                     type="button"
@@ -1237,6 +1377,11 @@ export function KmlToDwgPanel() {
               </div>
             )}
 
+            {!kmlData ? (
+              <div className="rounded-xl border border-dashed bg-muted/20 p-8 text-center text-sm text-muted-foreground">
+                Unggah file <strong>.kml</strong> atau <strong>.kmz</strong> di atas untuk melihat daftar layer, mengatur simbol CAD, dan mengekspor ke <strong>.dxf</strong> / <strong>.dwg</strong>.
+              </div>
+            ) : (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -2100,6 +2245,7 @@ export function KmlToDwgPanel() {
             </div>
               </div>
             </div>
+            )}
           </div>
         )}
 
@@ -2208,20 +2354,20 @@ export function KmlToDwgPanel() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2 text-base">
+        <DialogContent className="w-[calc(100vw-2rem)] overflow-hidden sm:max-w-xl">
+          <DialogHeader className="min-w-0 pr-8">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
               <span className="flex items-center gap-2">
                 {(parsingKml || loadingRoads) && (
-                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
                 )}
-                {kmlLoadModal.title}
+                <span>{kmlLoadModal.title}</span>
               </span>
               <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
                 {kmlLoadModal.elapsedSec.toFixed(1)} dtk
               </Badge>
             </DialogTitle>
-            <DialogDescription className="truncate text-xs">
+            <DialogDescription className="break-all text-xs">
               {kmlLoadModal.subtitle}
             </DialogDescription>
           </DialogHeader>

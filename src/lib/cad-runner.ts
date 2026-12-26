@@ -46,6 +46,11 @@ export async function runCadEngine<T>(args: string[]): Promise<T> {
     if (parsedError) {
       throw new Error(parsedError);
     }
+    if (err && typeof err === "object" && "killed" in err && err.killed) {
+      throw new Error(
+        "Proses CAD/Overpass melebihi batas waktu (timeout). Silakan coba lagi atau perkecil area/buffer."
+      );
+    }
     throw err instanceof Error ? err : new Error("Gagal menjalankan engine CAD.");
   }
 }

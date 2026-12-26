@@ -185,7 +185,7 @@ export function WorkspaceContentBoundary({
   return (
     <div
       key={activeWorkspaceId ?? "ws-loading"}
-      className="min-w-0 flex-1 p-4 sm:p-5"
+      className="min-w-0 flex-1 px-4 py-4 sm:px-6 lg:px-10 lg:py-6"
     >
       {children}
     </div>

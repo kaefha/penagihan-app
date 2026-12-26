@@ -19,9 +19,15 @@ export function useMasterData() {
     districts: [],
     stos: [],
     pelaksanas: [],
+    tipeOrders: [],
+    ptTypes: [],
+    tematiks: [],
+    milestoneTowers: [],
+    kategoriTowers: [],
     designators: [],
     alatKerja: [],
     mandors: [],
+    banks: [],
     mandorPrices: [],
     kontraks: [],
     suratPesanans: [],
@@ -47,8 +53,23 @@ export function useMasterData() {
   }, []);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    let active = true;
+    fetchMasterDataPayload()
+      .then((payload) => {
+        if (active) setData(payload);
+      })
+      .catch((err) => {
+        if (active) {
+          toast.error(err instanceof Error ? err.message : "Gagal memuat Master Data.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function saveEntity(
     entity: string,

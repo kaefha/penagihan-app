@@ -6,11 +6,21 @@ import {
   getActiveWorkspaceContext,
 } from "@/lib/workspace-db";
 import { DEFAULT_WORKSPACE_ID } from "@/types/workspace";
-import type { HdpeUsageEntry, KasbonEntry, ProgressEntry } from "@/types/opname";
+import type {
+  HdpeUsageEntry,
+  KasbonEntry,
+  LopMandorSchemeEntry,
+  OpnameMandorScheme,
+  ProgressEntry,
+} from "@/types/opname";
 
 export const dynamic = "force-dynamic";
 
-type OpnameDbEntity = "progressEntries" | "kasbonEntries" | "hdpeUsages";
+type OpnameDbEntity =
+  | "progressEntries"
+  | "kasbonEntries"
+  | "hdpeUsages"
+  | "lopMandorSchemes";
 type OpnameEntity = OpnameDbEntity | "syncFromBoq";
 
 export async function GET() {
@@ -39,6 +49,9 @@ export async function GET() {
       belongsToWorkspace(x.workspaceId, activeWsId)
     ),
     hdpeUsages: db.hdpeUsages.filter((x) =>
+      belongsToWorkspace(x.workspaceId, activeWsId)
+    ),
+    lopMandorSchemes: (db.lopMandorSchemes ?? []).filter((x) =>
       belongsToWorkspace(x.workspaceId, activeWsId)
     ),
   });
@@ -114,6 +127,41 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, item: entry });
     }
 
+    if (body.entity === "lopMandorSchemes") {
+      const lopId = String(body.item.lopId || "");
+      const mandorId = String(body.item.mandorId || "");
+      const scheme: OpnameMandorScheme =
+        body.item.scheme === "70_30" ? "70_30" : "normal";
+      const list = db.lopMandorSchemes ?? [];
+      const existingIdx = list.findIndex(
+        (s) =>
+          belongsToWorkspace(s.workspaceId, activeWsId) &&
+          s.lopId === lopId &&
+          s.mandorId === mandorId
+      );
+      const entry: LopMandorSchemeEntry = {
+        id:
+          existingIdx >= 0
+            ? list[existingIdx].id
+            : `scheme-${Date.now()}`,
+        workspaceId:
+          existingIdx >= 0
+            ? list[existingIdx].workspaceId || activeWsId
+            : activeWsId,
+        lopId,
+        mandorId,
+        scheme,
+      };
+      if (existingIdx >= 0) {
+        list[existingIdx] = entry;
+      } else {
+        list.push(entry);
+      }
+      db.lopMandorSchemes = list;
+      await writeDb(db);
+      return NextResponse.json({ ok: true, item: entry });
+    }
+
     if (body.entity === "syncFromBoq") {
       const targetLopId = String(body.item?.lopId || "").trim();
       const targetLops = targetLopId
@@ -139,13 +187,22 @@ export async function POST(request: Request) {
           const hdpeDesainMeter = hdpeRows.reduce((s, r) => s + Number(r.drm || 0), 0);
           const hdpeAktualMeter = hdpeRows.reduce((s, r) => s + Number(r.aktual || 0), 0);
           const idx = db.hdpeUsages.findIndex(
-            (h) => h.lopId === lop.id && h.mandorId === lop.mandorId
+            (h) =>
+              belongsToWorkspace(h.workspaceId, activeWsId) &&
+              h.lopId === lop.id &&
+              h.mandorId === lop.mandorId
           );
           if (idx >= 0) {
-            db.hdpeUsages[idx] = { ...db.hdpeUsages[idx], hdpeDesainMeter, hdpeAktualMeter };
+            db.hdpeUsages[idx] = {
+              ...db.hdpeUsages[idx],
+              workspaceId: db.hdpeUsages[idx].workspaceId || activeWsId,
+              hdpeDesainMeter,
+              hdpeAktualMeter,
+            };
           } else {
             db.hdpeUsages.push({
               id: `hdpe-${Date.now()}-${lop.id}`,
+              workspaceId: activeWsId,
               lopId: lop.id,
               mandorId: lop.mandorId,
               hdpeDesainMeter,
@@ -237,6 +294,8 @@ export async function DELETE(request: Request) {
       db.kasbonEntries = db.kasbonEntries.filter((x) => x.id !== id);
     } else if (entity === "hdpeUsages") {
       db.hdpeUsages = db.hdpeUsages.filter((x) => x.id !== id);
+    } else if (entity === "lopMandorSchemes") {
+      db.lopMandorSchemes = (db.lopMandorSchemes ?? []).filter((x) => x.id !== id);
     } else {
       return NextResponse.json({ error: "Entity tidak valid." }, { status: 400 });
     }

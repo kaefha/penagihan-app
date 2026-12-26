@@ -1,9 +1,10 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Loader2, Pencil, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { AppDatabase, KasbonEntry } from "@/types/opname";
+import type { AppDatabase, KasbonEntry, OpnameMandorScheme } from "@/types/opname";
 import { resolveDesignatorsForKontrak } from "@/components/lop/boq-io";
 import {
   SortableTableHead,
@@ -13,7 +14,6 @@ import {
 } from "@/components/shared/TableSortFilter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -71,14 +71,26 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function OpnameMandorView({ section }: { section: OpnameSection }) {
+export function OpnameMandorView({
+  section,
+  initialLopId,
+  initialMandorId,
+}: {
+  section: OpnameSection;
+  initialLopId?: string;
+  initialMandorId?: string;
+}) {
   const [loading, setLoading] = useState(true);
   const [db, setDb] = useState<AppDatabase | null>(null);
 
-  const [selectedMandorFilter, setSelectedMandorFilter] = useState("ALL");
-  const [progFilterLop, setProgFilterLop] = useState("ALL");
-  const [ksbFilterLop, setKsbFilterLop] = useState("ALL");
-  const [ksbFilterMandor, setKsbFilterMandor] = useState("ALL");
+  const [selectedMandorFilter, setSelectedMandorFilter] = useState(
+    initialMandorId || "ALL"
+  );
+  const [progFilterLop, setProgFilterLop] = useState(initialLopId || "ALL");
+  const [ksbFilterLop, setKsbFilterLop] = useState(initialLopId || "ALL");
+  const [ksbFilterMandor, setKsbFilterMandor] = useState(
+    initialMandorId || "ALL"
+  );
 
   const [progDialogOpen, setProgDialogOpen] = useState(false);
   const [progEditId, setProgEditId] = useState<string | null>(null);
@@ -104,8 +116,8 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
     Record<string, { desain: string; aktual: string }>
   >({});
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     try {
       const res = await fetch("/api/opname", { cache: "no-store" });
       const data = (await res.json()) as AppDatabase;
@@ -158,8 +170,63 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
   }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
+    fetch("/api/opname", { cache: "no-store" })
+      .then((res) => res.json() as Promise<AppDatabase>)
+      .then((data) => {
+        if (!active) return;
+        setDb(data);
+        if (data.lops.length > 0) {
+          setProgLopId((prev) =>
+            prev && data.lops.some((l) => l.id === prev) ? prev : data.lops[0].id
+          );
+          setKsbLopId((prev) =>
+            prev && data.lops.some((l) => l.id === prev) ? prev : data.lops[0].id
+          );
+        }
+        if (data.designators.length > 0) {
+          setProgDesignatorId((prev) => {
+            const valid = prev ? data.designators.find((d) => d.id === prev) : undefined;
+            const target = valid ?? data.designators[0];
+            setProgJenis(target.jenis);
+            setProgSatuan(target.satuan);
+            return target.id;
+          });
+        }
+        if (data.alatKerja.length > 0) {
+          setProgAlatId((prev) =>
+            prev && data.alatKerja.some((a) => a.id === prev) ? prev : data.alatKerja[0].id
+          );
+        }
+        if (data.mandors.length > 0) {
+          setProgMandorId((prev) =>
+            prev && data.mandors.some((m) => m.id === prev) ? prev : data.mandors[0].id
+          );
+          setKsbMandorId((prev) =>
+            prev && data.mandors.some((m) => m.id === prev) ? prev : data.mandors[0].id
+          );
+        }
+        const nextHdpe: Record<string, { desain: string; aktual: string }> = {};
+        for (const h of data.hdpeUsages) {
+          nextHdpe[`${h.lopId}__${h.mandorId}`] = {
+            desain: String(h.hdpeDesainMeter),
+            aktual: String(h.hdpeAktualMeter),
+          };
+        }
+        setHdpeEdits(nextHdpe);
+      })
+      .catch(() => {
+        if (!active) return;
+        toast.error("Gagal memuat data Opname Mandor.");
+      })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function handleSelectDesignator(desId: string | null) {
     if (!desId) return;
@@ -216,14 +283,19 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
     setProgTanggal(todayIso());
     setProgVolume("");
     setProgPersen("100");
-    if (db?.lops[0]) setProgLopId(db.lops[0].id);
+    const targetLop =
+      (progFilterLop !== "ALL"
+        ? db?.lops.find((l) => l.id === progFilterLop)
+        : undefined) ?? db?.lops[0];
+    if (targetLop) setProgLopId(targetLop.id);
     if (db?.designators[0]) {
       setProgDesignatorId(db.designators[0].id);
       setProgJenis(db.designators[0].jenis);
       setProgSatuan(db.designators[0].satuan);
     }
     if (db?.alatKerja[0]) setProgAlatId(db.alatKerja[0].id);
-    if (db?.mandors[0]) setProgMandorId(db.mandors[0].id);
+    const defaultMandorId = targetLop?.mandorId || db?.mandors[0]?.id || "";
+    if (defaultMandorId) setProgMandorId(defaultMandorId);
     setProgDialogOpen(true);
   }
 
@@ -295,8 +367,17 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
     setKsbTanggal(todayIso());
     setKsbRincian("");
     setKsbNilai("");
-    if (db?.lops[0]) setKsbLopId(db.lops[0].id);
-    if (db?.mandors[0]) setKsbMandorId(db.mandors[0].id);
+    const targetLop =
+      (ksbFilterLop !== "ALL"
+        ? db?.lops.find((l) => l.id === ksbFilterLop)
+        : undefined) ?? db?.lops[0];
+    if (targetLop) setKsbLopId(targetLop.id);
+    const defaultMandorId =
+      (ksbFilterMandor !== "ALL" ? ksbFilterMandor : undefined) ??
+      targetLop?.mandorId ??
+      db?.mandors[0]?.id ??
+      "";
+    if (defaultMandorId) setKsbMandorId(defaultMandorId);
     setKsbDialogOpen(true);
   }
 
@@ -372,6 +453,34 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
     }
   }
 
+  async function handleSaveScheme(
+    lopId: string,
+    mandorId: string,
+    scheme: OpnameMandorScheme
+  ) {
+    try {
+      const res = await fetch("/api/opname", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entity: "lopMandorSchemes",
+          item: { lopId, mandorId, scheme },
+        }),
+      });
+      if (!res.ok) throw new Error("Gagal menyimpan skema opname.");
+      toast.success(
+        scheme === "70_30"
+          ? "Skema diubah ke 70:30 (70% Mandor)."
+          : "Skema diubah ke Normal (100%)."
+      );
+      await loadData(false);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal menyimpan skema opname."
+      );
+    }
+  }
+
   const statusRows = useMemo(() => {
     if (!db) return [];
     const pairKeys = new Set<string>();
@@ -391,7 +500,7 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
       const progs = db.progressEntries.filter(
         (p) => p.lopId === lopId && p.mandorId === mandorId
       );
-      const nilaiPekerjaan = progs.reduce((acc, p) => {
+      const nilaiBruto = progs.reduce((acc, p) => {
         const des = db.designators.find((d) => d.id === p.designatorId);
         const custom = db.mandorPrices?.find(
           (mp) => mp.mandorId === mandorId && mp.designatorId === p.designatorId
@@ -399,6 +508,15 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
         const harga = custom ? custom.hargaSatuan : (des?.hargaSatuan ?? 0);
         return acc + p.volume * harga * (p.progressPersen / 100);
       }, 0);
+
+      const schemeEntry = db.lopMandorSchemes?.find(
+        (s) => s.lopId === lopId && s.mandorId === mandorId
+      );
+      const scheme: OpnameMandorScheme =
+        schemeEntry?.scheme ?? lop?.opnameScheme ?? "normal";
+      const porsiPersen = scheme === "70_30" ? 70 : 100;
+      const nilaiPekerjaan = nilaiBruto * (porsiPersen / 100);
+      const porsiPerusahaan = nilaiBruto - nilaiPekerjaan;
 
       const nilaiRetensi = nilaiPekerjaan * (retensiPct / 100);
       const plavon = nilaiPekerjaan - nilaiRetensi;
@@ -424,6 +542,10 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
         mandorId,
         lopName: lop?.name ?? lopId,
         mandorName: mandor?.name ?? mandorId,
+        scheme,
+        porsiPersen,
+        nilaiBruto,
+        porsiPerusahaan,
         nilaiPekerjaan,
         retensiPct,
         nilaiRetensi,
@@ -629,6 +751,28 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1 w-fit">
+        {(
+          [
+            { key: "status", label: "Status LOP-LOP", href: "/opname-mandor/status" },
+            { key: "progress", label: "Input Progress", href: "/opname-mandor/progress" },
+            { key: "kasbon", label: "Input Kasbon", href: "/opname-mandor/kasbon" },
+          ] as const
+        ).map((tab) => (
+          <Link
+            key={tab.key}
+            href={tab.href}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              section === tab.key
+                ? "bg-background text-foreground shadow-2xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </div>
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{meta.title}</h1>
@@ -755,6 +899,7 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                       sort={statusTable.sort}
                       onSort={statusTable.toggleSort}
                     />
+                    <TableHead>Skema</TableHead>
                     <SortableTableHead
                       label="Nilai Pekerjaan"
                       sortKey="nilaiPekerjaan"
@@ -816,8 +961,41 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                             <div className="font-medium">{row.lopName}</div>
                             <div className="text-xs text-muted-foreground">{row.mandorName}</div>
                           </TableCell>
+                          <TableCell>
+                            <Select
+                              value={row.scheme}
+                              onValueChange={(v) =>
+                                void handleSaveScheme(
+                                  row.lopId,
+                                  row.mandorId,
+                                  v === "70_30" ? "70_30" : "normal"
+                                )
+                              }
+                            >
+                              <SelectTrigger className="h-8 w-[124px] text-xs">
+                                <SelectValue>
+                                  {row.scheme === "70_30" ? "70:30 (70%)" : "Normal (100%)"}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="normal">Normal (100%)</SelectItem>
+                                <SelectItem value="70_30">70:30 (70%)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
                           <TableCell className="text-right font-medium">
-                            {formatRp(row.nilaiPekerjaan)}
+                            <Link
+                              href={`/opname-mandor/progress?lopId=${encodeURIComponent(row.lopId)}`}
+                              className="hover:text-primary hover:underline"
+                              title="Lihat / tambah progress untuk LOP ini"
+                            >
+                              {formatRp(row.nilaiPekerjaan)}
+                            </Link>
+                            {row.scheme === "70_30" && (
+                              <div className="mt-0.5 text-[11px] font-normal text-muted-foreground">
+                                70% dari {formatRp(row.nilaiBruto)} · 30%: {formatRp(row.porsiPerusahaan)}
+                              </div>
+                            )}
                           </TableCell>
                           <TableCell className="text-right text-muted-foreground">
                             {formatRp(row.nilaiRetensi)}
@@ -887,7 +1065,13 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                             )}
                           </TableCell>
                           <TableCell className="text-right font-medium text-destructive">
-                            {formatRp(row.totalKasbon)}
+                            <Link
+                              href={`/opname-mandor/kasbon?lopId=${encodeURIComponent(row.lopId)}&mandorId=${encodeURIComponent(row.mandorId)}`}
+                              className="hover:underline"
+                              title="Lihat / tambah kasbon untuk LOP & mandor ini"
+                            >
+                              {formatRp(row.totalKasbon)}
+                            </Link>
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="font-semibold">{formatRp(row.statusMandor)}</div>
@@ -908,7 +1092,7 @@ export function OpnameMandorView({ section }: { section: OpnameSection }) {
                     })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={9} className="text-center text-muted-foreground">
+                      <TableCell colSpan={10} className="text-center text-muted-foreground">
                         Belum ada data progress atau kasbon untuk mandor ini.
                       </TableCell>
                     </TableRow>

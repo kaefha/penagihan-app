@@ -19,6 +19,7 @@ import type {
   LopDocReadiness,
   LopGeneratedDoc,
   MasterAlatKerja,
+  MasterBank,
   MasterDesignator,
   MasterDistrict,
   MasterKontrak,
@@ -30,6 +31,7 @@ import type {
   MasterPersonel,
   MasterSto,
   MasterSuratPesanan,
+  MasterTipeOrder,
   VerificationStageStatus,
 } from "@/types/opname";
 
@@ -40,6 +42,12 @@ type MasterEntity =
   | "districts"
   | "stos"
   | "pelaksanas"
+  | "tipeOrders"
+  | "ptTypes"
+  | "tematiks"
+  | "milestoneTowers"
+  | "kategoriTowers"
+  | "banks"
   | "designators"
   | "alatKerja"
   | "mandors"
@@ -183,6 +191,47 @@ function buildLopRecord(
     sto,
     pid: String(item.pid ?? existing?.pid ?? "").trim(),
     wbs: String(item.wbs ?? existing?.wbs ?? "").trim(),
+    site: String(item.site ?? existing?.site ?? "").trim(),
+    namaSite: String(item.namaSite ?? existing?.namaSite ?? "").trim(),
+    tematik: String(item.tematik ?? existing?.tematik ?? "").trim(),
+    batch: String(item.batch ?? existing?.batch ?? "").trim(),
+    tanggalWo: String(item.tanggalWo ?? existing?.tanggalWo ?? "").trim(),
+    jarakAwal: String(item.jarakAwal ?? existing?.jarakAwal ?? "").trim(),
+    catuanAwal: String(item.catuanAwal ?? existing?.catuanAwal ?? "").trim(),
+    catuanFo: String(item.catuanFo ?? existing?.catuanFo ?? "").trim(),
+    tipeOrderId: String(item.tipeOrderId ?? existing?.tipeOrderId ?? "").trim(),
+    nimOrder: String(item.nimOrder ?? existing?.nimOrder ?? "").trim(),
+    ptTypeId: String(item.ptTypeId ?? existing?.ptTypeId ?? "").trim(),
+    tematikId: String(item.tematikId ?? existing?.tematikId ?? "").trim(),
+    milestoneTowerId: String(item.milestoneTowerId ?? existing?.milestoneTowerId ?? "").trim(),
+    kategoriTowerId: String(item.kategoriTowerId ?? existing?.kategoriTowerId ?? "").trim(),
+    milestoneMain: String(item.milestoneMain ?? existing?.milestoneMain ?? "").trim(),
+    milestoneSub: String(item.milestoneSub ?? existing?.milestoneSub ?? "").trim(),
+    statusUpdatedAt: String(item.statusUpdatedAt ?? existing?.statusUpdatedAt ?? "").trim(),
+    subStatusUpdatedAt: String(item.subStatusUpdatedAt ?? existing?.subStatusUpdatedAt ?? "").trim(),
+    planGoLive: String(item.planGoLive ?? existing?.planGoLive ?? "").trim(),
+    realGoLive: String(item.realGoLive ?? existing?.realGoLive ?? "").trim(),
+    keterangan: String(item.keterangan ?? existing?.keterangan ?? "").trim(),
+    portPlan: String(item.portPlan ?? existing?.portPlan ?? "").trim(),
+    portReal: String(item.portReal ?? existing?.portReal ?? "").trim(),
+    planK12: String(item.planK12 ?? existing?.planK12 ?? "").trim(),
+    planK24: String(item.planK24 ?? existing?.planK24 ?? "").trim(),
+    planK48: String(item.planK48 ?? existing?.planK48 ?? "").trim(),
+    targetDate: String(item.targetDate ?? existing?.targetDate ?? "").trim(),
+    targetDateLogs: Array.isArray(item.targetDateLogs)
+      ? (item.targetDateLogs as MasterLop["targetDateLogs"])
+      : (existing?.targetDateLogs ?? []),
+    rfsDate: String(item.rfsDate ?? existing?.rfsDate ?? "").trim(),
+    rfsDateLogs: Array.isArray(item.rfsDateLogs)
+      ? (item.rfsDateLogs as MasterLop["rfsDateLogs"])
+      : (existing?.rfsDateLogs ?? []),
+    detailProgress:
+      typeof item.detailProgress === "object" && item.detailProgress !== null
+        ? (item.detailProgress as MasterLop["detailProgress"])
+        : existing?.detailProgress,
+    kendalaList: Array.isArray(item.kendalaList)
+      ? item.kendalaList.map((k) => String(k || "").trim()).filter(Boolean)
+      : (existing?.kendalaList ?? []),
     pelaksanaId,
     pelaksana,
     kontrakId,
@@ -205,6 +254,26 @@ function buildLopRecord(
   };
 }
 
+const DEFAULT_PT_TYPES = [
+  { id: "pt-1", name: "PT1", keterangan: "Pembangunan / Tipe PT1" },
+  { id: "pt-2", name: "PT2", keterangan: "Pembangunan / Tipe PT2" },
+  { id: "pt-3", name: "PT3", keterangan: "Pembangunan / Tipe PT3" },
+  { id: "pt-4", name: "PT4", keterangan: "Pembangunan / Tipe PT4" },
+];
+
+const DEFAULT_BANKS: MasterBank[] = [
+  { id: "bank-bca", code: "BCA", name: "Bank Central Asia (BCA)", color: "#00529C" },
+  { id: "bank-bri", code: "BRI", name: "Bank Rakyat Indonesia (BRI)", color: "#00529B" },
+  { id: "bank-bni", code: "BNI", name: "Bank Negara Indonesia (BNI)", color: "#F15A22" },
+  { id: "bank-mandiri", code: "MANDIRI", name: "Bank Mandiri", color: "#003D79" },
+  { id: "bank-bsi", code: "BSI", name: "Bank Syariah Indonesia (BSI)", color: "#00A39D" },
+  { id: "bank-cimb", code: "CIMB", name: "CIMB Niaga", color: "#790008" },
+  { id: "bank-btn", code: "BTN", name: "Bank Tabungan Negara (BTN)", color: "#0054A6" },
+  { id: "bank-permata", code: "PERMATA", name: "Bank Permata", color: "#198754" },
+  { id: "bank-danamon", code: "DANAMON", name: "Bank Danamon", color: "#F7941D" },
+  { id: "bank-muamalat", code: "BMI", name: "Bank Muamalat", color: "#4B286D" },
+];
+
 export async function GET() {
   const ctx = await getActiveWorkspaceContext();
   const activeWsId = ctx ? ctx.activeWorkspaceId : DEFAULT_WORKSPACE_ID;
@@ -214,6 +283,12 @@ export async function GET() {
     districts: db.districts,
     stos: db.stos,
     pelaksanas: db.pelaksanas,
+    tipeOrders: db.tipeOrders ?? [],
+    ptTypes: db.ptTypes && db.ptTypes.length > 0 ? db.ptTypes : DEFAULT_PT_TYPES,
+    tematiks: db.tematiks ?? [],
+    milestoneTowers: db.milestoneTowers ?? [],
+    kategoriTowers: db.kategoriTowers ?? [],
+    banks: db.banks && db.banks.length > 0 ? db.banks : DEFAULT_BANKS,
     designators: db.designators,
     alatKerja: db.alatKerja,
     mandors: db.mandors.filter((x) => belongsToWorkspace(x.workspaceId, activeWsId)),
@@ -658,6 +733,44 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Nama Pelaksana wajib diisi." }, { status: 400 });
       }
       db.pelaksanas.push(created);
+    } else if (
+      body.entity === "tipeOrders" ||
+      body.entity === "ptTypes" ||
+      body.entity === "tematiks" ||
+      body.entity === "milestoneTowers" ||
+      body.entity === "kategoriTowers"
+    ) {
+      const created: MasterTipeOrder = {
+        id,
+        name: String(item.name || "").trim(),
+        keterangan: String(item.keterangan || "").trim(),
+      };
+      if (!created.name) {
+        return NextResponse.json({ error: "Nama wajib diisi." }, { status: 400 });
+      }
+      const existingList =
+        body.entity === "ptTypes" && (!db.ptTypes || db.ptTypes.length === 0)
+          ? DEFAULT_PT_TYPES
+          : (db[body.entity] ?? []);
+      db[body.entity] = [...existingList, created];
+    } else if (body.entity === "banks") {
+      const existingList =
+        db.banks && db.banks.length > 0 ? db.banks : [...DEFAULT_BANKS];
+      const created: MasterBank = {
+        id,
+        code: String(item.code || "").trim().toUpperCase(),
+        name: String(item.name || "").trim(),
+        color: String(item.color || "#0f172a").trim(),
+        logoUrl: String(item.logoUrl || "").trim() || undefined,
+        keterangan: String(item.keterangan || "").trim() || undefined,
+      };
+      if (!created.code || !created.name) {
+        return NextResponse.json(
+          { error: "Kode dan Nama Bank wajib diisi." },
+          { status: 400 }
+        );
+      }
+      db.banks = [...existingList, created];
     } else if (body.entity === "designators") {
       const kontrakId = String(item.kontrakId || "").trim();
       if (kontrakId && !db.kontraks.some((k) => k.id === kontrakId)) {
@@ -704,12 +817,17 @@ export async function POST(request: Request) {
       }
       db.alatKerja.push(created);
     } else if (body.entity === "mandors") {
+      const banksList = db.banks && db.banks.length > 0 ? db.banks : DEFAULT_BANKS;
+      const bankId = String(item.bankId || "").trim();
+      const bankObj = bankId ? banksList.find((b) => b.id === bankId) : undefined;
       const created: MasterMandor = {
         id,
         workspaceId: activeWsId,
         name: String(item.name || "").trim(),
         noKtp: String(item.noKtp || "").trim(),
         noTelp: String(item.noTelp || "").trim(),
+        bankId: bankId || undefined,
+        bankName: bankObj?.name ?? (String(item.bankName || "").trim() || undefined),
         noRek: String(item.noRek || "").trim(),
       };
       if (!created.name) {
@@ -888,10 +1006,56 @@ export async function PUT(request: Request) {
         );
       }
       const prevLop = db.lops[idx];
-      const updated = {
+      const nextLop = {
         ...buildLopRecord(rawNextId, body.item, prevLop, db),
         workspaceId: prevLop.workspaceId || DEFAULT_WORKSPACE_ID,
       };
+      const nowIso = new Date().toISOString();
+      if ((prevLop.milestoneMain ?? "") !== (nextLop.milestoneMain ?? "")) {
+        nextLop.statusUpdatedAt = nowIso;
+      }
+      if ((prevLop.milestoneSub ?? "") !== (nextLop.milestoneSub ?? "")) {
+        nextLop.subStatusUpdatedAt = nowIso;
+      }
+      if (nextLop.tematikId) {
+        const matchedTematik = (db.tematiks ?? []).find((t) => t.id === nextLop.tematikId);
+        if (matchedTematik) nextLop.tematik = matchedTematik.name;
+      }
+      const ctxForLog = await getActiveWorkspaceContext();
+      const actorName = ctxForLog?.auth.user.name ?? "System";
+      if (
+        body.item.targetDate !== undefined &&
+        (prevLop.targetDate ?? "") !== (nextLop.targetDate ?? "")
+      ) {
+        nextLop.targetDateLogs = [
+          {
+            id: `log-tgt-${Date.now()}`,
+            fromDate: prevLop.targetDate ?? "",
+            toDate: nextLop.targetDate ?? "",
+            reason: String(body.item.targetDateReason ?? "").trim() || "-",
+            changedBy: actorName,
+            changedAt: nowIso,
+          },
+          ...(prevLop.targetDateLogs ?? []),
+        ];
+      }
+      if (
+        body.item.rfsDate !== undefined &&
+        (prevLop.rfsDate ?? "") !== (nextLop.rfsDate ?? "")
+      ) {
+        nextLop.rfsDateLogs = [
+          {
+            id: `log-rfs-${Date.now()}`,
+            fromDate: prevLop.rfsDate ?? "",
+            toDate: nextLop.rfsDate ?? "",
+            reason: String(body.item.rfsDateReason ?? "").trim() || "-",
+            changedBy: actorName,
+            changedAt: nowIso,
+          },
+          ...(prevLop.rfsDateLogs ?? []),
+        ];
+      }
+      const updated = nextLop;
       if (!updated.name) {
         return NextResponse.json({ error: "Nama LOP wajib diisi." }, { status: 400 });
       }
@@ -985,6 +1149,60 @@ export async function PUT(request: Request) {
       db.lops = db.lops.map((l) =>
         l.pelaksanaId === body.item.id ? { ...l, pelaksana: name } : l
       );
+    } else if (
+      body.entity === "tipeOrders" ||
+      body.entity === "ptTypes" ||
+      body.entity === "tematiks" ||
+      body.entity === "milestoneTowers" ||
+      body.entity === "kategoriTowers"
+    ) {
+      const list =
+        body.entity === "ptTypes" && (!db.ptTypes || db.ptTypes.length === 0)
+          ? [...DEFAULT_PT_TYPES]
+          : [...(db[body.entity] ?? [])];
+      const idx = list.findIndex((x) => x.id === body.item.id);
+      if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
+      const name = String(body.item.name ?? list[idx].name).trim();
+      if (!name) {
+        return NextResponse.json({ error: "Nama wajib diisi." }, { status: 400 });
+      }
+      list[idx] = {
+        id: body.item.id,
+        name,
+        keterangan: String(body.item.keterangan ?? list[idx].keterangan ?? "").trim(),
+      };
+      db[body.entity] = list;
+    } else if (body.entity === "banks") {
+      const list =
+        db.banks && db.banks.length > 0 ? [...db.banks] : [...DEFAULT_BANKS];
+      const idx = list.findIndex((x) => x.id === body.item.id);
+      if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
+      const code = String(body.item.code ?? list[idx].code).trim().toUpperCase();
+      const name = String(body.item.name ?? list[idx].name).trim();
+      if (!code || !name) {
+        return NextResponse.json(
+          { error: "Kode dan Nama Bank wajib diisi." },
+          { status: 400 }
+        );
+      }
+      list[idx] = {
+        id: body.item.id,
+        code,
+        name,
+        color: String(body.item.color ?? list[idx].color ?? "#0f172a").trim(),
+        logoUrl:
+          body.item.logoUrl !== undefined
+            ? String(body.item.logoUrl || "").trim() || undefined
+            : list[idx].logoUrl,
+        keterangan:
+          body.item.keterangan !== undefined
+            ? String(body.item.keterangan || "").trim() || undefined
+            : list[idx].keterangan,
+      };
+      db.banks = list;
+      db.mandors = db.mandors.map((m) =>
+        m.bankId === body.item.id ? { ...m, bankName: name } : m
+      );
     } else if (body.entity === "designators") {
       const idx = db.designators.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
@@ -1038,11 +1256,20 @@ export async function PUT(request: Request) {
       const idx = db.mandors.findIndex((x) => x.id === body.item.id);
       if (idx === -1) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
       const nextMandorName = String(body.item.name ?? db.mandors[idx].name).trim();
+      const banksList = db.banks && db.banks.length > 0 ? db.banks : DEFAULT_BANKS;
+      const bankId =
+        body.item.bankId !== undefined
+          ? String(body.item.bankId || "").trim()
+          : (db.mandors[idx].bankId ?? "");
+      const bankObj = bankId ? banksList.find((b) => b.id === bankId) : undefined;
       db.mandors[idx] = {
+        ...db.mandors[idx],
         id: body.item.id,
         name: nextMandorName,
         noKtp: String(body.item.noKtp ?? db.mandors[idx].noKtp).trim(),
         noTelp: String(body.item.noTelp ?? db.mandors[idx].noTelp).trim(),
+        bankId: bankId || undefined,
+        bankName: bankId ? (bankObj?.name ?? db.mandors[idx].bankName) : undefined,
         noRek: String(body.item.noRek ?? db.mandors[idx].noRek).trim(),
       };
       db.lops = db.lops.map((l) =>
@@ -1222,9 +1449,43 @@ export async function DELETE(request: Request) {
       db.lops = db.lops.map((l) =>
         l.pelaksanaId === id ? { ...l, pelaksanaId: "", pelaksana: "" } : l
       );
+    } else if (
+      entity === "tipeOrders" ||
+      entity === "ptTypes" ||
+      entity === "tematiks" ||
+      entity === "milestoneTowers" ||
+      entity === "kategoriTowers"
+    ) {
+      const baseList =
+        entity === "ptTypes" && (!db.ptTypes || db.ptTypes.length === 0)
+          ? DEFAULT_PT_TYPES
+          : (db[entity] ?? []);
+      db[entity] = baseList.filter((x) => x.id !== id);
+      if (entity === "tipeOrders") {
+        db.lops = db.lops.map((l) => (l.tipeOrderId === id ? { ...l, tipeOrderId: "" } : l));
+      } else if (entity === "ptTypes") {
+        db.lops = db.lops.map((l) => (l.ptTypeId === id ? { ...l, ptTypeId: "" } : l));
+      } else if (entity === "tematiks") {
+        db.lops = db.lops.map((l) => (l.tematikId === id ? { ...l, tematikId: "" } : l));
+      } else if (entity === "milestoneTowers") {
+        db.lops = db.lops.map((l) =>
+          l.milestoneTowerId === id ? { ...l, milestoneTowerId: "" } : l
+        );
+      } else if (entity === "kategoriTowers") {
+        db.lops = db.lops.map((l) =>
+          l.kategoriTowerId === id ? { ...l, kategoriTowerId: "" } : l
+        );
+      }
     } else if (entity === "designators") db.designators = db.designators.filter((x) => x.id !== id);
     else if (entity === "alatKerja") db.alatKerja = db.alatKerja.filter((x) => x.id !== id);
-    else if (entity === "mandors") {
+    else if (entity === "banks") {
+      const base =
+        db.banks && db.banks.length > 0 ? db.banks : [...DEFAULT_BANKS];
+      db.banks = base.filter((x) => x.id !== id);
+      db.mandors = db.mandors.map((m) =>
+        m.bankId === id ? { ...m, bankId: undefined, bankName: undefined } : m
+      );
+    } else if (entity === "mandors") {
       db.mandors = db.mandors.filter((x) => x.id !== id);
       db.mandorPrices = db.mandorPrices.filter((x) => x.mandorId !== id);
       db.lops = db.lops.map((l) =>

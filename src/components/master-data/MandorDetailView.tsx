@@ -91,8 +91,28 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
   }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
+    fetch("/api/opname", { cache: "no-store" })
+      .then((res) => {
+        if (!res.ok) throw new Error("Gagal memuat detail mandor.");
+        return res.json() as Promise<AppDatabase>;
+      })
+      .then((data) => {
+        if (!active) return;
+        setDb(data);
+      })
+      .catch((err) => {
+        if (!active) return;
+        toast.error(err instanceof Error ? err.message : "Gagal memuat data.");
+      })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const mandor = useMemo(
     () => db?.mandors.find((m) => m.id === mandorId) ?? null,
@@ -146,7 +166,15 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
       );
       const des = db.designators.find((d) => d.id === p.designatorId);
       const harga = custom ? custom.hargaSatuan : (des?.hargaSatuan ?? 0);
-      return acc + p.volume * harga * (p.progressPersen / 100);
+      const lop = db.lops.find((l) => l.id === p.lopId);
+      const scheme =
+        db.lopMandorSchemes?.find(
+          (s) => s.lopId === p.lopId && s.mandorId === mandorId
+        )?.scheme ??
+        lop?.opnameScheme ??
+        "normal";
+      const raw = p.volume * harga * (p.progressPersen / 100);
+      return acc + (scheme === "70_30" ? raw * 0.7 : raw);
     }, 0);
   }, [db, mandorId, mandorProgress]);
 
@@ -171,7 +199,7 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
       const lop = db.lops.find((l) => l.id === lopId);
       const progs = mandorProgress.filter((p) => p.lopId === lopId);
       const ksbs = mandorKasbon.filter((k) => k.lopId === lopId);
-      const nilaiPekerjaan = progs.reduce((acc, p) => {
+      const nilaiBruto = progs.reduce((acc, p) => {
         const custom = db.mandorPrices.find(
           (mp) => mp.mandorId === mandorId && mp.designatorId === p.designatorId
         );
@@ -179,6 +207,14 @@ export function MandorDetailView({ mandorId }: { mandorId: string }) {
         const harga = custom ? custom.hargaSatuan : (des?.hargaSatuan ?? 0);
         return acc + p.volume * harga * (p.progressPersen / 100);
       }, 0);
+      const scheme =
+        db.lopMandorSchemes?.find(
+          (s) => s.lopId === lopId && s.mandorId === mandorId
+        )?.scheme ??
+        lop?.opnameScheme ??
+        "normal";
+      const nilaiPekerjaan =
+        scheme === "70_30" ? nilaiBruto * 0.7 : nilaiBruto;
       const totalKasbonLop = ksbs.reduce((acc, k) => acc + k.nilai, 0);
       return {
         lopId,

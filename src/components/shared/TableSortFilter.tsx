@@ -10,9 +10,15 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Search,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -329,55 +335,135 @@ export function TableFilterBar<K extends string = string>({
       ? `${activeSortOption.label} ${sort.dir === "asc" ? "↑" : "↓"}`
       : "Sort by";
 
+  const hasSort = Boolean(sortOptions && sortOptions.length > 0 && sort && onSortChange);
+  const hasFilterOrSort = Boolean(children || hasSort);
+  const isSortActive = Boolean(sort?.key && sort?.dir);
+
   return (
-    <div className={cn("flex flex-wrap items-center gap-2 lg:justify-end", className)}>
-      <div className="relative w-full sm:w-44">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="h-9 pl-8 text-sm"
+    <div className={cn("flex shrink-0 flex-wrap items-center gap-2 lg:justify-end", className)}>
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="relative h-9 w-9"
+              title={placeholder}
+              aria-label={placeholder}
+            >
+              <Search className="h-4 w-4" />
+              {value.trim() !== "" && (
+                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary" />
+              )}
+            </Button>
+          }
         />
-      </div>
-      {children}
-      {sortOptions && sortOptions.length > 0 && sort && onSortChange && (
-        <Select
-          value={sortSelectValue}
-          onValueChange={(val) => {
-            const raw = String(val || "DEFAULT");
-            if (raw === "DEFAULT") {
-              onSortChange({ key: null, dir: null });
-              return;
+        <PopoverContent align="end" className="w-60 gap-1.5 p-2.5">
+          <div className="text-xs font-medium">Pencarian</div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder={placeholder}
+              className="h-9 pl-8 text-sm"
+            />
+          </div>
+          {value.trim() !== "" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-full text-xs"
+              onClick={() => onChange("")}
+            >
+              Hapus Pencarian
+            </Button>
+          )}
+        </PopoverContent>
+      </Popover>
+
+      {hasFilterOrSort && (
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="relative h-9 w-9"
+                title="Filter & Urutkan"
+                aria-label="Filter & Urutkan"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                {isSortActive && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary" />
+                )}
+              </Button>
             }
-            const sep = raw.lastIndexOf(":");
-            if (sep > 0) {
-              const key = raw.slice(0, sep) as K;
-              const dir = raw.slice(sep + 1);
-              if (dir === "asc" || dir === "desc") {
-                onSortChange({ key, dir });
-              }
-            }
-          }}
-        >
-          <SelectTrigger className="h-9 w-[165px]" aria-label="Sort by">
-            <SelectValue placeholder="Sort by">
-              <span className="inline-flex items-center gap-1.5 truncate">
-                <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{activeSortLabel}</span>
-              </span>
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="DEFAULT">Sort by: Default</SelectItem>
-            {sortOptions.map((opt) => (
-              <Fragment key={opt.key}>
-                <SelectItem value={`${opt.key}:asc`}>{opt.label} ↑</SelectItem>
-                <SelectItem value={`${opt.key}:desc`}>{opt.label} ↓</SelectItem>
-              </Fragment>
-            ))}
-          </SelectContent>
-        </Select>
+          />
+          <PopoverContent align="end" className="w-64 gap-2 p-2.5">
+            <div className="text-xs font-medium">Filter &amp; Urutkan</div>
+            {children && (
+              <div className="flex flex-col gap-1.5 [&>button]:w-full [&>div]:w-full">
+                {children}
+              </div>
+            )}
+            {hasSort && sort && onSortChange && sortOptions && (
+              <div className="space-y-1">
+                <div className="text-[11px] text-muted-foreground">Urutkan</div>
+                <Select
+                  value={sortSelectValue}
+                  onValueChange={(val) => {
+                    const raw = String(val || "DEFAULT");
+                    if (raw === "DEFAULT") {
+                      onSortChange({ key: null, dir: null });
+                      return;
+                    }
+                    const sep = raw.lastIndexOf(":");
+                    if (sep > 0) {
+                      const key = raw.slice(0, sep) as K;
+                      const dir = raw.slice(sep + 1);
+                      if (dir === "asc" || dir === "desc") {
+                        onSortChange({ key, dir });
+                      }
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-full" aria-label="Sort by">
+                    <SelectValue placeholder="Sort by">
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{activeSortLabel}</span>
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DEFAULT">Sort by: Default</SelectItem>
+                    {sortOptions.map((opt) => (
+                      <Fragment key={opt.key}>
+                        <SelectItem value={`${opt.key}:asc`}>{opt.label} ↑</SelectItem>
+                        <SelectItem value={`${opt.key}:desc`}>{opt.label} ↓</SelectItem>
+                      </Fragment>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {isSortActive && onSortChange && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 w-full text-xs"
+                onClick={() => onSortChange({ key: null, dir: null })}
+              >
+                Reset Urutan
+              </Button>
+            )}
+          </PopoverContent>
+        </Popover>
       )}
       {actions}
     </div>

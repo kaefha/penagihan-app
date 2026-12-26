@@ -25,6 +25,17 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!session) {
+    if (pathname.startsWith("/api/")) {
+      const response = NextResponse.json(
+        { error: "Sesi berakhir atau belum login. Silakan login ulang." },
+        { status: 401 }
+      );
+      if (token) {
+        response.cookies.delete(SESSION_COOKIE_NAME);
+      }
+      return response;
+    }
+
     const loginUrl = new URL("/login", request.url);
     const response = NextResponse.redirect(loginUrl);
     if (token) {
